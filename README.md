@@ -23,7 +23,7 @@ Lunch Buddy is an Angular PWA for tracking Lunch Money budget progress across th
 
 ### Prerequisites
 
-- Node.js `>=24.0.0`
+- Node.js `^24.15.0`
 - npm `10+`
 
 ### Install and Run
@@ -116,3 +116,6 @@ Pre-built images are published to GitHub Container Registry:
 ```bash
 docker run -p 3000:3000 ghcr.io/astiskala/lunch-buddy:latest
 ```
+
+Dependabot updates are automatically merged after the applicable checks pass.
+See [the contribution guide](./CONTRIBUTING.md) for eligibility and token setup.

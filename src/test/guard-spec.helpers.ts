@@ -12,8 +12,7 @@ import {
 } from './vitest-spy';
 
 interface AuthServiceStub {
-  hasApiKey: () => boolean;
-  ready: () => Promise<void>;
+  isConnected: () => Promise<boolean>;
 }
 
 interface RouterStub {
@@ -36,8 +35,7 @@ export interface GuardTestContext {
 
 export const setupGuardTestContext = (): GuardTestContext => {
   const authService = createSpyObject<AuthServiceStub>('AuthService', [
-    'hasApiKey',
-    'ready',
+    'isConnected',
   ]);
   const router = createSpyObject<RouterStub>('Router', ['parseUrl']);
   const route = {} as ActivatedRouteSnapshot;
@@ -50,8 +48,6 @@ export const setupGuardTestContext = (): GuardTestContext => {
       { provide: Router, useValue: router },
     ],
   });
-
-  authService.ready.mockResolvedValue();
 
   return {
     authService,

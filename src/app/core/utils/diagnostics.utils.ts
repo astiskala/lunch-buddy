@@ -151,10 +151,9 @@ export function redact(object: unknown, depth = 0): unknown {
 export function safeStringify(value: unknown, maxBytes = 8192): string {
   try {
     const string_ = JSON.stringify(value);
-    if (string_.length > maxBytes) {
-      return string_.slice(0, Math.max(0, maxBytes)) + '... [TRUNCATED]';
-    }
-    return string_;
+    return string_.length > maxBytes
+      ? string_.slice(0, Math.max(0, maxBytes)) + '... [TRUNCATED]'
+      : string_;
   } catch {
     return '[Unserializable]';
   }

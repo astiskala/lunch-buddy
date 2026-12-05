@@ -98,8 +98,9 @@ export class DashboardPageComponent {
     items: BudgetProgress[],
     statusFilter: StatusFilter
   ): BudgetProgress[] => {
-    if (statusFilter === 'all') return items;
-    return items.filter(item => item.status === statusFilter);
+    return statusFilter === 'all'
+      ? items
+      : items.filter(item => item.status === statusFilter);
   };
 
   protected readonly filteredVisibleItems = computed(() =>
@@ -271,7 +272,7 @@ export class DashboardPageComponent {
 
   async logout(): Promise<void> {
     try {
-      await this.authService.clearApiKey();
+      await this.authService.disconnect();
     } finally {
       await this.router.navigate(['/login']);
     }

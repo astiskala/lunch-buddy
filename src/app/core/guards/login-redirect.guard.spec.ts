@@ -18,8 +18,8 @@ describe('loginRedirectGuard', () => {
     router = guardContext.router;
   });
 
-  it('should redirect to dashboard when user already has an API key', async () => {
-    authService.hasApiKey.mockReturnValue(true);
+  it('should redirect to dashboard when user is connected', async () => {
+    authService.isConnected.mockResolvedValue(true);
     const dashboardUrl = {} as ReturnType<Router['parseUrl']>;
     router.parseUrl.mockReturnValue(dashboardUrl);
 
@@ -33,7 +33,7 @@ describe('loginRedirectGuard', () => {
   });
 
   it('should allow activation when user is not authenticated', async () => {
-    authService.hasApiKey.mockReturnValue(false);
+    authService.isConnected.mockResolvedValue(false);
 
     const isResult = await guardContext.runGuard<boolean>(loginRedirectGuard);
 

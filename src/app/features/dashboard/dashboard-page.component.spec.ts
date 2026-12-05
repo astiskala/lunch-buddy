@@ -43,7 +43,7 @@ describe('DashboardPageComponent - Unit Tests', () => {
   }
 
   interface AuthServiceStub {
-    clearApiKey: () => Promise<void>;
+    disconnect: () => Promise<void>;
   }
 
   interface RouterStub {
@@ -61,9 +61,9 @@ describe('DashboardPageComponent - Unit Tests', () => {
     ]);
 
     mockAuthService = createSpyObject<AuthServiceStub>('AuthService', [
-      'clearApiKey',
+      'disconnect',
     ]);
-    mockAuthService.clearApiKey.mockResolvedValue();
+    mockAuthService.disconnect.mockResolvedValue();
 
     mockRouter = createSpyObject<RouterStub>('Router', ['navigate']);
     mockRouter.navigate.mockResolvedValue(true);
@@ -132,7 +132,7 @@ describe('DashboardPageComponent - settings dialog category source', () => {
       providers: [
         provideZonelessChangeDetection(),
         { provide: BudgetService, useValue: budgetStub },
-        { provide: AuthService, useValue: { clearApiKey: () => {} } },
+        { provide: AuthService, useValue: { disconnect: () => {} } },
         {
           provide: Router,
           useValue: { navigate: () => Promise.resolve(true) },
@@ -267,7 +267,7 @@ describe('DashboardPageComponent - state and branch behavior', () => {
 
   const setup = () => {
     const budgetStub = createBudgetStub();
-    const authStub = { clearApiKey: vi.fn().mockResolvedValue(undefined) };
+    const authStub = { disconnect: vi.fn().mockResolvedValue(undefined) };
     const routerStub = { navigate: vi.fn().mockResolvedValue(true) };
 
     TestBed.configureTestingModule({
@@ -490,14 +490,14 @@ describe('DashboardPageComponent - state and branch behavior', () => {
     expect(budgetStub.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it('always navigates to login on logout, even if clearing API key fails', async () => {
+  it('always navigates to login on logout, even if disconnect fails', async () => {
     const { component, authStub, routerStub } = setup();
 
-    authStub.clearApiKey.mockRejectedValueOnce(new Error('clear failed'));
+    authStub.disconnect.mockRejectedValueOnce(new Error('clear failed'));
 
     await expect(component.logout()).rejects.toThrow('clear failed');
 
-    expect(authStub.clearApiKey).toHaveBeenCalledTimes(1);
+    expect(authStub.disconnect).toHaveBeenCalledTimes(1);
     expect(routerStub.navigate).toHaveBeenCalledWith(['/login']);
   });
 });

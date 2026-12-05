@@ -4,7 +4,7 @@ Thanks for helping improve Lunch Buddy. Keep changes focused, tested, and easy t
 
 ## Prerequisites
 
-- Node.js `24.x`
+- Node.js `^24.15.0`
 - npm `10+`
 
 ## Quick Start
@@ -85,3 +85,15 @@ When filing an issue, include:
 - Questions/discussions: [GitHub Discussions](https://github.com/astiskala/lunch-buddy/discussions)
 - Bugs: [GitHub Issues](https://github.com/astiskala/lunch-buddy/issues)
 - Security: [SECURITY.md](./SECURITY.md)
+
+Dependabot PRs targeting `main` are eligible for automatic squash merge,
+including grouped and major updates, when they change only the npm manifests
+or GitHub Actions workflows. The workflow checks CI and the applicable container,
+dependency-review, and browser tests, then verifies the PR head at merge time.
+It rechecks twice an hour for late status updates. PRs that need source changes
+are reviewed and merged manually.
+
+The workflow uses the repository token by default. To trigger downstream
+push workflows after an automated merge, configure `DEPENDABOT_MERGE_TOKEN`
+for a GitHub App or service account with the required merge permissions
+(including workflow write access for Actions updates).

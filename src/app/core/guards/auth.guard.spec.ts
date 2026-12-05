@@ -18,8 +18,8 @@ describe('authGuard', () => {
     router = guardContext.router;
   });
 
-  it('should allow activation when user has API key', async () => {
-    authService.hasApiKey.mockReturnValue(true);
+  it('should allow activation when user is connected', async () => {
+    authService.isConnected.mockResolvedValue(true);
 
     const isResult = await guardContext.runGuard<boolean>(authGuard);
 
@@ -27,8 +27,8 @@ describe('authGuard', () => {
     expect(router.parseUrl).not.toHaveBeenCalled();
   });
 
-  it('should redirect to login when user has no API key', async () => {
-    authService.hasApiKey.mockReturnValue(false);
+  it('should redirect to login when user is disconnected', async () => {
+    authService.isConnected.mockResolvedValue(false);
     const loginUrl = {} as ReturnType<Router['parseUrl']>;
     router.parseUrl.mockReturnValue(loginUrl);
 

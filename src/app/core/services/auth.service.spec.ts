@@ -37,20 +37,18 @@ describe('AuthService', () => {
     expect(service).toBeTruthy();
   });
 
-  it('should return null when no API key is stored', async () => {
-    await service.ready();
+  it('should return null when no API key is stored', () => {
     expect(service.getApiKey()).toBeNull();
   });
 
   it('should return false when no API key is stored', async () => {
-    await service.ready();
-    expect(service.hasApiKey()).toBe(false);
+    expect(await service.isConnected()).toBe(false);
   });
 
-  it('should store and retrieve API key', () => {
+  it('should store and retrieve API key', async () => {
     service.setApiKey(TEST_API_KEY);
     expect(service.getApiKey()).toBe(TEST_API_KEY);
-    expect(service.hasApiKey()).toBe(true);
+    expect(await service.isConnected()).toBe(true);
   });
 
   it('should persist API key to localStorage', () => {
@@ -58,7 +56,7 @@ describe('AuthService', () => {
     expect(localStorage.getItem('lunchbuddy_api_key')).toBe(TEST_API_KEY);
   });
 
-  it('should load API key from localStorage on initialization', async () => {
+  it('should load API key from localStorage on initialization', () => {
     localStorage.setItem('lunchbuddy_api_key', TEST_API_KEY);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
@@ -68,11 +66,10 @@ describe('AuthService', () => {
       ],
     });
     const newService = TestBed.inject(AuthService);
-    await newService.ready();
     expect(newService.getApiKey()).toBe(TEST_API_KEY);
   });
 
-  it('should prefer runtime environment API key when no stored key exists', async () => {
+  it('should use the runtime key until the connection is cleared', async () => {
     (
       globalThis as { NG_APP_LUNCHMONEY_API_KEY?: string }
     ).NG_APP_LUNCHMONEY_API_KEY = TEST_API_KEY;
@@ -86,11 +83,15 @@ describe('AuthService', () => {
     });
 
     const newService = TestBed.inject(AuthService);
-    await newService.ready();
-    expect(newService.getApiKey()).toBe(TEST_API_KEY);
+    expect(await newService.getAccessToken()).toBe(TEST_API_KEY);
+
+    await newService.disconnect();
+
+    expect(await newService.getAccessToken()).toBeNull();
+    expect(await newService.isConnected()).toBe(false);
   });
 
-  it('should ignore mock environment key when using real Lunch Money API base', async () => {
+  it('should ignore mock environment key when using real Lunch Money API base', () => {
     (
       globalThis as { NG_APP_LUNCHMONEY_API_KEY?: string }
     ).NG_APP_LUNCHMONEY_API_KEY = 'mock-api-key-12345';
@@ -107,11 +108,10 @@ describe('AuthService', () => {
     });
 
     const newService = TestBed.inject(AuthService);
-    await newService.ready();
     expect(newService.getApiKey()).toBeNull();
   });
 
-  it('should retain mock environment key when using mock API base', async () => {
+  it('should retain mock environment key when using mock API base', () => {
     (
       globalThis as { NG_APP_LUNCHMONEY_API_KEY?: string }
     ).NG_APP_LUNCHMONEY_API_KEY = 'mock-api-key-12345';
@@ -128,11 +128,10 @@ describe('AuthService', () => {
     });
 
     const newService = TestBed.inject(AuthService);
-    await newService.ready();
     expect(newService.getApiKey()).toBe('mock-api-key-12345');
   });
 
-  it('should clear stored mock key when using real Lunch Money API base', async () => {
+  it('should clear stored mock key when using real Lunch Money API base', () => {
     localStorage.setItem('lunchbuddy_api_key', 'mock-api-key-12345');
     (
       globalThis as { NG_APP_LUNCHMONEY_API_BASE?: string }
@@ -147,14 +146,13 @@ describe('AuthService', () => {
     });
 
     const newService = TestBed.inject(AuthService);
-    await newService.ready();
     expect(newService.getApiKey()).toBeNull();
     expect(localStorage.getItem('lunchbuddy_api_key')).toBeNull();
   });
 
   it('should remove API key from localStorage when cleared', async () => {
     service.setApiKey(TEST_API_KEY);
-    await service.clearApiKey();
+    await service.disconnect();
 
     expect(localStorage.getItem('lunchbuddy_api_key')).toBeNull();
   });

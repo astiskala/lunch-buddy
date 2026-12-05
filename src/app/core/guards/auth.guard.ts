@@ -6,12 +6,5 @@ export const authGuard: CanActivateFn = async () => {
   const authService = inject(AuthService);
   const router = inject(Router);
 
-  await authService.ready();
-
-  if (authService.hasApiKey()) {
-    return true;
-  }
-
-  // Redirect to login when no API key is present.
-  return router.parseUrl('/login');
+  return (await authService.isConnected()) ? true : router.parseUrl('/login');
 };

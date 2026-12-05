@@ -59,10 +59,7 @@ const getWeekDuration = (
   magnitude: number,
   hasNumber: boolean
 ): Duration => {
-  if (!hasNumber && normalized.includes('bi')) {
-    return { weeks: 2 };
-  }
-  return { weeks: magnitude };
+  return { weeks: !hasNumber && normalized.includes('bi') ? 2 : magnitude };
 };
 
 const getDayDuration = (
@@ -70,10 +67,7 @@ const getDayDuration = (
   magnitude: number,
   hasNumber: boolean
 ): Duration => {
-  if (!hasNumber && normalized.includes('bi')) {
-    return { days: 2 };
-  }
-  return { days: magnitude };
+  return { days: !hasNumber && normalized.includes('bi') ? 2 : magnitude };
 };
 
 const getCadenceDuration = (
@@ -185,11 +179,7 @@ const adjustCandidateToWindow = (
   windowEnd: Date,
   cadenceDuration: Duration | null
 ): AdjustmentResult => {
-  if (isAfter(candidate, windowEnd)) {
-    return { candidate, adjusted: false };
-  }
-
-  if (!isBefore(candidate, windowStart)) {
+  if (isAfter(candidate, windowEnd) || !isBefore(candidate, windowStart)) {
     return { candidate, adjusted: false };
   }
 

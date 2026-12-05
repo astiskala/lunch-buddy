@@ -20,7 +20,6 @@ export class AuthService {
   private readonly siteDataService = inject(SiteDataService);
   private readonly apiBase = resolveLunchMoneyApiBase();
   private readonly apiKey = signal<string | null>(null);
-  private initialized = false;
 
   public readonly apiKey$ = toObservable(this.apiKey);
 
@@ -41,21 +40,18 @@ export class AuthService {
     this.apiKey.set(key);
   }
 
-  async clearApiKey(): Promise<void> {
+  async disconnect(): Promise<void> {
     this.removeApiKey();
     this.apiKey.set(null);
     await this.siteDataService.clearSiteData();
   }
 
-  hasApiKey(): boolean {
-    return this.apiKey() !== null;
+  isConnected(): Promise<boolean> {
+    return Promise.resolve(this.apiKey() !== null);
   }
 
-  ready(): Promise<void> {
-    if (!this.initialized) {
-      this.initialized = true;
-    }
-    return Promise.resolve();
+  getAccessToken(): Promise<string | null> {
+    return Promise.resolve(this.apiKey());
   }
 
   private initialize(): void {
@@ -99,15 +95,11 @@ export class AuthService {
   }
 
   private isMockApiBase(): boolean {
-    if (this.apiBase.includes(MOCK_API_HOST)) {
-      return true;
-    }
-
-    if (this.apiBase.startsWith('/')) {
-      return true;
-    }
-
-    return LOCAL_API_HOSTS.some(host => this.apiBase.includes(host));
+    return (
+      this.apiBase.includes(MOCK_API_HOST) ||
+      this.apiBase.startsWith('/') ||
+      LOCAL_API_HOSTS.some(host => this.apiBase.includes(host))
+    );
   }
 
   private storeApiKey(value: string): void {

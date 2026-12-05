@@ -40,11 +40,7 @@ class MockLunchMoneyService {
 
   getBudgetSummary(): Observable<BudgetSummaryResult> {
     const queued = this.budgetSummaryQueue.shift();
-    if (queued) {
-      return of(queued);
-    }
-
-    return this.budgetSummary$.asObservable();
+    return queued ? of(queued) : this.budgetSummary$.asObservable();
   }
 
   getCategoryTransactions(
@@ -274,7 +270,7 @@ describe('BudgetService background sync', () => {
     const errors = service.getErrors();
     expect(errors).toHaveLength(1);
     expect(errors[0]?.message).toContain('Authentication failed');
-    expect(errors[0]?.message).toContain('Use "Use different API key"');
+    expect(errors[0]?.message).toContain('Sign out and clear local data');
   });
 
   it('loads schema-versioned preferences on initialization', () => {

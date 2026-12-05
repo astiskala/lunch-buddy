@@ -43,17 +43,17 @@ describe('AuthService + LoggerService (integration)', () => {
     expect(loggerService).toBeTruthy();
   });
 
-  it('stores and retrieves an API key across the service boundary', () => {
+  it('stores and retrieves an API key across the service boundary', async () => {
     const key = 'integration-test-key-xyz';
     authService.setApiKey(key);
     expect(authService.getApiKey()).toBe(key);
-    expect(authService.hasApiKey()).toBe(true);
+    expect(await authService.isConnected()).toBe(true);
   });
 
   it('clears the API key and persists the cleared state', async () => {
     authService.setApiKey('integration-test-key-xyz');
-    await authService.clearApiKey();
+    await authService.disconnect();
     expect(authService.getApiKey()).toBeNull();
-    expect(authService.hasApiKey()).toBe(false);
+    expect(await authService.isConnected()).toBe(false);
   });
 });

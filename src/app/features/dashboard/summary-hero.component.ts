@@ -161,10 +161,7 @@ export class SummaryHeroComponent {
     }
 
     const date = parseDateString(this.monthStart());
-    if (!date) {
-      return '';
-    }
-    return formatDate(date, 'MMMM y', this.locale);
+    return date ? formatDate(date, 'MMMM y', this.locale) : '';
   });
 
   readonly monthName = this.periodLabel;

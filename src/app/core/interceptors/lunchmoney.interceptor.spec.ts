@@ -9,7 +9,7 @@ import {
   withInterceptors,
 } from '@angular/common/http';
 import { provideZonelessChangeDetection } from '@angular/core';
-import { BehaviorSubject } from 'rxjs';
+import { createDeferred } from '../../../test/deferred';
 import {
   createSpyObj as createSpyObject,
   type SpyObj as SpyObject,
@@ -24,17 +24,10 @@ describe('lunchmoneyInterceptor', () => {
   let authServiceSpy: SpyObject<AuthService>;
 
   beforeEach(() => {
-    const apiKeySubject = new BehaviorSubject<string | null>('test-api-key');
     authServiceSpy = createSpyObject<AuthService>('AuthService', [
-      'ready',
-      'getApiKey',
+      'getAccessToken',
     ]);
-    Object.defineProperty(authServiceSpy, 'apiKey$', {
-      configurable: true,
-      value: apiKeySubject.asObservable(),
-    });
-    authServiceSpy.ready.mockReturnValue(Promise.resolve());
-    authServiceSpy.getApiKey.mockReturnValue('test-api-key');
+    authServiceSpy.getAccessToken.mockResolvedValue('test-api-key');
 
     TestBed.configureTestingModule({
       providers: [
@@ -103,8 +96,8 @@ describe('lunchmoneyInterceptor', () => {
     request.flush({});
   });
 
-  it('should handle missing API key gracefully', async () => {
-    authServiceSpy.getApiKey.mockReturnValue(null);
+  it('should omit Authorization when there is no access token', async () => {
+    authServiceSpy.getAccessToken.mockResolvedValue(null);
 
     httpClient.get('https://api.lunchmoney.dev/v2/me').subscribe();
 
@@ -116,41 +109,57 @@ describe('lunchmoneyInterceptor', () => {
     request.flush({});
   });
 
-  it('should wait for auth service to be ready', async () => {
-    let isReadyResolved = false;
-    authServiceSpy.ready.mockReturnValue(
-      new Promise(resolve => {
-        setTimeout(() => {
-          isReadyResolved = true;
-          resolve();
-        }, 10);
-      })
-    );
+  it('should wait for the current access token', async () => {
+    const token = createDeferred<string>();
+    authServiceSpy.getAccessToken.mockReturnValue(token.promise);
 
     httpClient.get('https://api.lunchmoney.dev/v2/me').subscribe();
+    httpMock.expectNone('https://api.lunchmoney.dev/v2/me');
 
-    // Wait for the auth service and interceptor to process.
-    await new Promise(resolve => setTimeout(resolve, 50));
+    token.resolve('current-token');
+    await token.promise;
 
     const request = httpMock.expectOne('https://api.lunchmoney.dev/v2/me');
-    expect(isReadyResolved).toBe(true);
+    expect(request.request.headers.get('Authorization')).toBe(
+      'Bearer current-token'
+    );
     request.flush({});
   });
 
-  it('should add Authorization header for proxied mock API requests', async () => {
+  it.each(['/v2', 'api/v2'])(
+    'authorizes requests under proxy %s',
+    async base => {
+      const originalBase = environment.lunchmoneyApiBase;
+      environment.lunchmoneyApiBase = base;
+
+      try {
+        httpClient.get(`${base}/me`).subscribe();
+
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        const request = httpMock.expectOne(`${base}/me`);
+        expect(request.request.headers.has('Authorization')).toBe(true);
+        expect(request.request.headers.get('Authorization')).toBe(
+          'Bearer test-api-key'
+        );
+        request.flush({});
+      } finally {
+        environment.lunchmoneyApiBase = originalBase;
+      }
+    }
+  );
+
+  it('should only authorize the configured proxy on the app origin', () => {
     const originalBase = environment.lunchmoneyApiBase;
     environment.lunchmoneyApiBase = '/v2';
 
     try {
-      httpClient.get('/v2/me').subscribe();
+      const otherOriginUrl = 'https://example.com/v2/me';
+      httpClient.get(otherOriginUrl).subscribe();
 
-      await new Promise(resolve => setTimeout(resolve, 0));
-
-      const request = httpMock.expectOne('/v2/me');
-      expect(request.request.headers.has('Authorization')).toBe(true);
-      expect(request.request.headers.get('Authorization')).toBe(
-        'Bearer test-api-key'
-      );
+      const request = httpMock.expectOne(otherOriginUrl);
+      expect(authServiceSpy.getAccessToken.mock.calls).toHaveLength(0);
+      expect(request.request.headers.has('Authorization')).toBe(false);
       request.flush({});
     } finally {
       environment.lunchmoneyApiBase = originalBase;

@@ -1,34 +1,57 @@
 name: Dependabot Auto-merge
+
+on:
+  workflow_run:
+    workflows: [CI, E2E Tests, Dependency Review, Container Image]
+    types: [completed]
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+
 permissions:
   contents: write
   pull-requests: write
+  checks: read
+  statuses: read
 
-on:
-  pull_request:
-    types: [opened, synchronize, reopened]
+concurrency:
+  group: dependabot-auto-merge
+  cancel-in-progress: false
 
 jobs:
   auto-merge:
-    name: Auto-merge patch and minor updates
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]'
     steps:
-      - name: Fetch Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Enable auto-merge for patch updates
-        if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
-        run: gh pr merge --auto --squash "$PR_URL"
+      # Read GitHub metadata only. Never check out or run PR code here.
+      - name: Merge verified dependency updates
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Enable auto-merge for minor updates
-        if: steps.metadata.outputs.update-type == 'version-update:semver-minor'
-        run: gh pr merge --auto --squash "$PR_URL"
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.DEPENDABOT_MERGE_TOKEN || github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          prs=$(gh pr list --base main --author 'app/dependabot' --state open --limit 100 --json number --jq '.[].number')
+          for pr in $prs; do
+            # A prior merge may have changed the base or triggered a rebase.
+            data=$(gh pr view "$pr" --json author,isDraft,isCrossRepository,baseRefName,headRefName,headRefOid,mergeStateStatus,changedFiles,files,statusCheckRollup)
+            sha=$(jq -r '
+              select(.author.login == "app/dependabot" and .baseRefName == "main"
+                and (.headRefName | startswith("dependabot/"))
+                and (.isDraft or .isCrossRepository | not) and .mergeStateStatus == "CLEAN")
+              | [.files[].path] as $files
+              | select(($files | length) == .changedFiles and .changedFiles > 0 and all($files[];
+                  . == "package.json" or . == "package-lock.json" or test("^\\.github/workflows/[^/]+\\.ya?ml$")))
+              | .statusCheckRollup as $checks
+              | select(all($checks[]; (.conclusion // .state) | IN("SUCCESS","SKIPPED","NEUTRAL")))
+              | [["CI","Lint, Test, and Build"]]
+                + (if any($files[]; . == "package.json" or . == "package-lock.json")
+                   then [["E2E Tests","Run E2E Tests"],["Dependency Review","dependency-review"],["Container Image","Build & Push"]]
+                   elif any($files[]; . == ".github/workflows/container.yml")
+                   then [["Container Image","Build & Push"]] else [] end) as $required
+              | select(all($required[]; . as $job | any($checks[];
+                  .workflowName == $job[0] and .name == $job[1] and .conclusion == "SUCCESS")))
+              | .headRefOid' <<<"$data")
+            if [[ -n "$sha" ]]; then
+              gh pr merge "$pr" --squash --match-head-commit "$sha"
+            fi
+          done

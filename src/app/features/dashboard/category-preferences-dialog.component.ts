@@ -352,10 +352,6 @@ export class CategoryPreferencesDialogComponent implements OnDestroy {
   }
 
   private readUserAgent(): string {
-    if (typeof navigator === 'undefined') {
-      return '';
-    }
-
-    return navigator.userAgent;
+    return typeof navigator === 'undefined' ? '' : navigator.userAgent;
   }
 }
