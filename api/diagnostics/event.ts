@@ -26,11 +26,7 @@ function resolveRemainingTtlSeconds(expiresAt: number | undefined): number {
   }
 
   const remainingMs = expiresAt - Date.now();
-  if (remainingMs <= 0) {
-    return 0;
-  }
-
-  return Math.max(1, Math.ceil(remainingMs / 1000));
+  return remainingMs <= 0 ? 0 : Math.max(1, Math.ceil(remainingMs / 1000));
 }
 
 export default async function handler(

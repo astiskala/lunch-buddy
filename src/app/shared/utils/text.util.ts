@@ -42,9 +42,7 @@ export function decodeHtmlEntities(
 export function decodeHtmlEntities(
   value: string | null | undefined
 ): string | null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-
-  return decodeWithFallback(value);
+  return value === null || value === undefined
+    ? null
+    : decodeWithFallback(value);
 }

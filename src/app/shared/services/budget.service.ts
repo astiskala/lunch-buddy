@@ -332,11 +332,9 @@ export class BudgetService {
   private extractStoredPreferences(
     parsed: Partial<CategoryPreferences> | Partial<PersistedCategoryPreferences>
   ): Partial<CategoryPreferences> {
-    if (this.isPersistedPreferences(parsed)) {
-      return parsed.preferences;
-    }
-
-    return parsed as Partial<CategoryPreferences>;
+    return this.isPersistedPreferences(parsed)
+      ? parsed.preferences
+      : (parsed as Partial<CategoryPreferences>);
   }
 
   private isPersistedPreferences(
@@ -407,11 +405,12 @@ export class BudgetService {
           this.isLoading.set(false);
           this.syncBackgroundPreferences();
 
-          if (this.canUseNavigator() ? navigator.onLine : true) {
-            const timestamp = new Date();
-            this.lastRefresh.set(timestamp);
-            this.persistLastRefresh(timestamp);
+          if (this.canUseNavigator() && !navigator.onLine) {
+            return;
           }
+          const timestamp = new Date();
+          this.lastRefresh.set(timestamp);
+          this.persistLastRefresh(timestamp);
         },
         error: (error: unknown) => {
           const normalizedError = normalizeError(error);
@@ -1146,14 +1145,12 @@ export class BudgetService {
 
     const year = Number(match[1]);
     const month = Number(match[2]);
-    if (!Number.isFinite(year) || !Number.isFinite(month)) {
-      return null;
-    }
-    if (month < 1 || month > 12) {
-      return null;
-    }
-
-    return new Date(year, month - 1, 1);
+    return !Number.isFinite(year) ||
+      !Number.isFinite(month) ||
+      month < 1 ||
+      month > 12
+      ? null
+      : new Date(year, month - 1, 1);
   }
 
   private partitionByVisibility(items: BudgetProgress[]): {
@@ -1188,11 +1185,9 @@ export class BudgetService {
       : typeItems;
     const rankedItems = rankBudgetProgress(baseItems, prefs.customOrder);
 
-    if (!prefs.hideGroupedCategories) {
-      return rankedItems;
-    }
-
-    return this.collapseGroupedCategories(rankedItems, typeItems);
+    return prefs.hideGroupedCategories
+      ? this.collapseGroupedCategories(rankedItems, typeItems)
+      : rankedItems;
   }
 
   private collapseGroupedCategories(

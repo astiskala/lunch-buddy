@@ -99,15 +99,11 @@ export class AuthService {
   }
 
   private isMockApiBase(): boolean {
-    if (this.apiBase.includes(MOCK_API_HOST)) {
-      return true;
-    }
-
-    if (this.apiBase.startsWith('/')) {
-      return true;
-    }
-
-    return LOCAL_API_HOSTS.some(host => this.apiBase.includes(host));
+    return (
+      this.apiBase.includes(MOCK_API_HOST) ||
+      this.apiBase.startsWith('/') ||
+      LOCAL_API_HOSTS.some(host => this.apiBase.includes(host))
+    );
   }
 
   private storeApiKey(value: string): void {

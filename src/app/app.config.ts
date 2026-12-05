@@ -21,6 +21,8 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(
       withInterceptors([diagnosticsInterceptor, lunchmoneyInterceptor])
     ),
+    // Angular accepts a plain configuration object for its abstract options type.
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
     provideServiceWorker('custom-service-worker.js', {
       enabled: !isDevMode(),
       registrationStrategy: 'registerImmediately',

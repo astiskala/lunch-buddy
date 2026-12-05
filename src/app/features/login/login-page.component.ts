@@ -92,11 +92,10 @@ export class LoginPageComponent {
 
   private isMockApiBase(): boolean {
     const apiBase = environment.lunchmoneyApiBase;
-    if (apiBase.includes(LoginPageComponent.MOCK_API_HOST)) {
-      return true;
-    }
-
-    if (apiBase.startsWith('/')) {
+    if (
+      apiBase.includes(LoginPageComponent.MOCK_API_HOST) ||
+      apiBase.startsWith('/')
+    ) {
       return true;
     }
 

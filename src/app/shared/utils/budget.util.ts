@@ -21,10 +21,9 @@ const emptyTotals = (): SummaryCategoryTotals => ({
 export const pickOccurrence = (
   occurrences?: SummaryCategoryOccurrence[]
 ): SummaryCategoryOccurrence | undefined => {
-  if (!occurrences || occurrences.length === 0) {
-    return undefined;
-  }
-  return occurrences.find(item => item.current) ?? occurrences[0];
+  return !occurrences || occurrences.length === 0
+    ? undefined
+    : (occurrences.find(item => item.current) ?? occurrences[0]);
 };
 
 export const extractPeriods = (

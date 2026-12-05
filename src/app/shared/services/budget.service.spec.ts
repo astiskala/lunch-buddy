@@ -40,11 +40,7 @@ class MockLunchMoneyService {
 
   getBudgetSummary(): Observable<BudgetSummaryResult> {
     const queued = this.budgetSummaryQueue.shift();
-    if (queued) {
-      return of(queued);
-    }
-
-    return this.budgetSummary$.asObservable();
+    return queued ? of(queued) : this.budgetSummary$.asObservable();
   }
 
   getCategoryTransactions(

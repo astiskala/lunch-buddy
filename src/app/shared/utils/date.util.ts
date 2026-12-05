@@ -125,11 +125,7 @@ export const deriveReferenceDate = (
     const dayAfterEnd = new Date(end);
     dayAfterEnd.setDate(dayAfterEnd.getDate() + 1);
 
-    if (today.getTime() > end.getTime()) {
-      return dayAfterEnd;
-    }
-
-    return today;
+    return today.getTime() > end.getTime() ? dayAfterEnd : today;
   }
 
   return today;
@@ -171,11 +167,9 @@ export const formatDateRange = (
   const startYear = start.getFullYear();
   const endYear = end.getFullYear();
 
-  if (startYear === endYear) {
-    return `${formatMonthDay(start, locale)} – ${formatMonthDay(end, locale)}, ${endYear.toString()}`;
-  }
-
-  return `${formatMonthDay(start, locale)} ${startYear.toString()} – ${formatMonthDay(end, locale)} ${endYear.toString()}`;
+  return startYear === endYear
+    ? `${formatMonthDay(start, locale)} – ${formatMonthDay(end, locale)}, ${endYear.toString()}`
+    : `${formatMonthDay(start, locale)} ${startYear.toString()} – ${formatMonthDay(end, locale)} ${endYear.toString()}`;
 };
 
 export const shiftPeriod = (
