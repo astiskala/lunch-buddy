@@ -1,3 +1,4 @@
+import { requireValue } from '../../../test/require-value';
 import { TestBed } from '@angular/core/testing';
 import {
   HttpClient,
@@ -55,8 +56,7 @@ describe('diagnosticsInterceptor', () => {
     request.flush({ id: 1, description: 'response-body' });
 
     expect(diagnosticsSpy.log).toHaveBeenCalledTimes(1);
-    const latestCall = diagnosticsSpy.log.mock.calls[0];
-    expect(latestCall).toBeDefined();
+    const latestCall = requireValue(diagnosticsSpy.log.mock.calls[0]);
     expect(latestCall[0]).toBe('info');
     expect(latestCall[1]).toBe('network');
 

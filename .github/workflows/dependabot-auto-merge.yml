@@ -23,7 +23,11 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      # Read GitHub metadata only. Never check out or run PR code here.
+      # Load the merge policy from main. Never check out the PR in this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
       - name: Merge verified dependency updates
         env:
           GH_TOKEN: ${{ secrets.DEPENDABOT_MERGE_TOKEN || github.token }}
@@ -34,23 +38,7 @@ jobs:
           for pr in $prs; do
             # A prior merge may have changed the base or triggered a rebase.
             data=$(gh pr view "$pr" --json author,isDraft,isCrossRepository,baseRefName,headRefName,headRefOid,mergeStateStatus,changedFiles,files,statusCheckRollup)
-            sha=$(jq -r '
-              select(.author.login == "app/dependabot" and .baseRefName == "main"
-                and (.headRefName | startswith("dependabot/"))
-                and (.isDraft or .isCrossRepository | not) and .mergeStateStatus == "CLEAN")
-              | [.files[].path] as $files
-              | select(($files | length) == .changedFiles and .changedFiles > 0 and all($files[];
-                  . == "package.json" or . == "package-lock.json" or test("^\\.github/workflows/[^/]+\\.ya?ml$")))
-              | .statusCheckRollup as $checks
-              | select(all($checks[]; (.conclusion // .state) | IN("SUCCESS","SKIPPED","NEUTRAL")))
-              | [["CI","Lint, Test, and Build"]]
-                + (if any($files[]; . == "package.json" or . == "package-lock.json")
-                   then [["E2E Tests","Run E2E Tests"],["Dependency Review","dependency-review"],["Container Image","Build & Push"]]
-                   elif any($files[]; . == ".github/workflows/container.yml")
-                   then [["Container Image","Build & Push"]] else [] end) as $required
-              | select(all($required[]; . as $job | any($checks[];
-                  .workflowName == $job[0] and .name == $job[1] and .conclusion == "SUCCESS")))
-              | .headRefOid' <<<"$data")
+            sha=$(jq -r -f .github/dependabot-merge.jq <<<"$data")
             if [[ -n "$sha" ]]; then
               gh pr merge "$pr" --squash --match-head-commit "$sha"
             fi

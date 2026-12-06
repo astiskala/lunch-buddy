@@ -25,15 +25,7 @@ export const diagnosticsInterceptor: HttpInterceptorFn = (
   const url = new URL(request.url, globalThis.location.origin);
   const path = url.pathname;
 
-  const parameters: Record<string, string | string[]> = {};
-  for (const key of request.params.keys()) {
-    const values = request.params.getAll(key);
-    if (values) {
-      parameters[key] = values.length === 1 ? values[0] : values;
-    }
-  }
-
-  const parameterKeys = Object.keys(parameters);
+  const parameterKeys = request.params.keys();
   const isRequestBodyPresent =
     request.body !== null && request.body !== undefined;
 

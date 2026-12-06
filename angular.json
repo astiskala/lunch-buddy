@@ -88,10 +88,10 @@
             "coverageReporters": ["html", "text-summary", "lcovonly", "json"],
             "coverageExclude": ["public/**"],
             "coverageThresholds": {
-              "statements": 73,
-              "branches": 57,
-              "functions": 70,
-              "lines": 73
+              "statements": 81,
+              "branches": 77,
+              "functions": 84,
+              "lines": 83
             }
           }
         },

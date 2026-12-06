@@ -1,3 +1,4 @@
+import { requireValue } from '../../../test/require-value';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { CategoryCardComponent } from './category-card.component';
@@ -166,14 +167,20 @@ describe('CategoryCardComponent', () => {
       referenceDate: new Date('2025-10-19T00:00:00.000Z'),
     });
     expect(component.activityEntries()).toHaveLength(1);
-    expect(component.activityEntries()[0].amount).toBeCloseTo(1641.88, 2);
+    expect(requireValue(component.activityEntries()[0]).amount).toBeCloseTo(
+      1641.88,
+      2
+    );
     setupComponent(fixture, {
       item: expenseItem,
       defaultCurrency: 'SGD',
       referenceDate: new Date('2025-10-19T00:00:00.000Z'),
     });
     expect(component.activityEntries()).toHaveLength(1);
-    expect(component.activityEntries()[0].amount).toBeCloseTo(100, 2);
+    expect(requireValue(component.activityEntries()[0]).amount).toBeCloseTo(
+      100,
+      2
+    );
   });
   let component: CategoryCardComponent;
   let fixture: ComponentFixture<CategoryCardComponent>;
@@ -428,18 +435,20 @@ describe('CategoryCardComponent', () => {
 
     const groups = component.activityGroups();
     expect(groups).toHaveLength(2);
-    expect(groups[0].entries).toHaveLength(2);
-    expect(groups[1].entries).toHaveLength(1);
+    expect(requireValue(groups[0]).entries).toHaveLength(2);
+    expect(requireValue(groups[1]).entries).toHaveLength(1);
 
     const firstGroupDates = new Set(
-      groups[0].entries.map(entry => entry.date?.getTime() ?? 0)
+      requireValue(groups[0]).entries.map(entry => entry.date?.getTime() ?? 0)
     );
     expect(firstGroupDates.size).toBe(1);
 
     const groupTimes = groups.map(
-      group => group.entries[0].date?.getTime() ?? -Infinity
+      group => requireValue(group.entries[0]).date?.getTime() ?? -Infinity
     );
-    expect(groupTimes[0]).toBeGreaterThan(groupTimes[1]);
+    expect(requireValue(groupTimes[0])).toBeGreaterThan(
+      requireValue(groupTimes[1])
+    );
   });
 
   it('shows original amount when transaction currency differs', () => {
@@ -463,8 +472,8 @@ describe('CategoryCardComponent', () => {
     });
 
     const entry = component.activityEntries()[0];
-    expect(component.shouldShowOriginalAmount(entry)).toBe(true);
-    const formatted = component.formatOriginalAmount(entry);
+    expect(component.shouldShowOriginalAmount(requireValue(entry))).toBe(true);
+    const formatted = component.formatOriginalAmount(requireValue(entry));
     expect(formatted).toContain('SGD');
   });
 
@@ -817,7 +826,7 @@ describe('CategoryCardComponent', () => {
       .activityEntries()
       .filter(entry => entry.kind === 'upcoming');
     expect(upcomingEntries).toHaveLength(1);
-    expect(upcomingEntries[0].label).toContain('Upcoming Tax');
+    expect(requireValue(upcomingEntries[0]).label).toContain('Upcoming Tax');
   });
 
   describe('transaction deep link', () => {

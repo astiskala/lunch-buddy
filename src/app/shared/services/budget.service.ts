@@ -568,7 +568,8 @@ export class BudgetService {
       }
     }
 
-    if (uncategorisedSummaries.length === 0) {
+    const [uncategorisedSummary] = uncategorisedSummaries;
+    if (!uncategorisedSummary) {
       return of(filterBudgetableItems(regularItems));
     }
 
@@ -588,7 +589,6 @@ export class BudgetService {
     }
 
     // Use one API call for all uncategorized transactions.
-    const uncategorisedSummary = uncategorisedSummaries[0];
     const uncategorisedRequest: Observable<SplitResult> = this.lunchMoneyService
       .getCategoryTransactions(
         uncategorisedSummary.category_id,
@@ -947,13 +947,13 @@ export class BudgetService {
     }
 
     if (result.periods.length > 1) {
+      const currentIndex = this.resolveActivePeriodIndex(result.periods);
+      const period = result.periods[currentIndex];
+      if (!period) return null;
       this.periodMode.set('sub-monthly');
       this.nonAlignedPeriodRequired.set(false);
       this.detectedPeriods.set(result.periods);
-      const currentIndex = this.resolveActivePeriodIndex(result.periods);
       this.activePeriodIndex.set(currentIndex);
-
-      const period = result.periods[currentIndex];
       this.startDate.set(period.startDate);
       this.endDate.set(period.endDate);
       this.monthProgressRatio.set(
@@ -1013,10 +1013,10 @@ export class BudgetService {
     const currentIndex = this.activePeriodIndex();
     const nextIndex = currentIndex + direction;
 
-    if (nextIndex >= 0 && nextIndex < periods.length) {
+    const period = periods[nextIndex];
+    if (period) {
       // Navigate within detected periods.
       this.activePeriodIndex.set(nextIndex);
-      const period = periods[nextIndex];
       this.startDate.set(period.startDate);
       this.endDate.set(period.endDate);
       this.monthProgressRatio.set(

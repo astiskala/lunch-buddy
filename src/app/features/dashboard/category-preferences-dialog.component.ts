@@ -168,8 +168,8 @@ export class CategoryPreferencesDialogComponent implements OnDestroy {
       if (nextIndex < 0 || nextIndex >= order.length) return order;
 
       const copy = [...order];
-      const [removed] = copy.splice(index, 1);
-      copy.splice(nextIndex, 0, removed);
+      copy.splice(index, 1);
+      copy.splice(nextIndex, 0, categoryId);
       return copy;
     });
   }

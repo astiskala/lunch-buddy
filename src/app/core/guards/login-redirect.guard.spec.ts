@@ -5,7 +5,7 @@ import {
   type RouterGuardSpy,
   setupGuardTestContext,
 } from '../../../test/guard-spec.helpers';
-import { Router } from '@angular/router';
+import { UrlTree } from '@angular/router';
 
 describe('loginRedirectGuard', () => {
   let guardContext: GuardTestContext;
@@ -20,13 +20,10 @@ describe('loginRedirectGuard', () => {
 
   it('should redirect to dashboard when user is connected', async () => {
     authService.isConnected.mockResolvedValue(true);
-    const dashboardUrl = {} as ReturnType<Router['parseUrl']>;
+    const dashboardUrl = new UrlTree();
     router.parseUrl.mockReturnValue(dashboardUrl);
 
-    const result =
-      await guardContext.runGuard<ReturnType<Router['parseUrl']>>(
-        loginRedirectGuard
-      );
+    const result = await guardContext.runGuard(loginRedirectGuard);
 
     expect(result).toBe(dashboardUrl);
     expect(router.parseUrl).toHaveBeenCalledWith('/dashboard');
@@ -35,7 +32,7 @@ describe('loginRedirectGuard', () => {
   it('should allow activation when user is not authenticated', async () => {
     authService.isConnected.mockResolvedValue(false);
 
-    const isResult = await guardContext.runGuard<boolean>(loginRedirectGuard);
+    const isResult = await guardContext.runGuard(loginRedirectGuard);
 
     expect(isResult).toBe(true);
     expect(router.parseUrl).not.toHaveBeenCalled();

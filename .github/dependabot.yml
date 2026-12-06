@@ -55,6 +55,9 @@ updates:
       # Angular 22 currently requires TypeScript >=6.0 <6.1.
       - dependency-name: 'typescript'
         versions: ['>=7.0.0']
+      # Release jobs run on Node 24. semantic-release 26 requires Node >=26.13.
+      - dependency-name: 'semantic-release'
+        versions: ['26.x']
 
   - package-ecosystem: github-actions
     directory: /

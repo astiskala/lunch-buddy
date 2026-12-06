@@ -1,3 +1,4 @@
+import { requireValue } from '../../../test/require-value';
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -297,7 +298,9 @@ describe('BudgetService background sync', () => {
     }));
 
     expect(backgroundSync.updateBudgetPreferences).toHaveBeenCalledTimes(1);
-    const [payload] = backgroundSync.updateBudgetPreferences.mock.calls[0];
+    const [payload] = requireValue(
+      backgroundSync.updateBudgetPreferences.mock.calls[0]
+    );
     expect(payload).toEqual({
       hiddenCategoryIds: [1, 2],
       notificationsEnabled: true,
@@ -419,13 +422,16 @@ describe('BudgetService background sync', () => {
       item => item.categoryName === 'Uncategorised Expenses'
     );
     expect(uncategorisedExpenses).toHaveLength(1);
-    expect(uncategorisedExpenses[0].spent).toBeCloseTo(200, 5);
+    expect(requireValue(uncategorisedExpenses[0]).spent).toBeCloseTo(200, 5);
 
     const uncategorisedIncome = incomes.filter(
       item => item.categoryName === 'Uncategorised Income'
     );
     expect(uncategorisedIncome).toHaveLength(1);
-    expect(Math.abs(uncategorisedIncome[0].spent)).toBeCloseTo(200, 5);
+    expect(Math.abs(requireValue(uncategorisedIncome[0]).spent)).toBeCloseTo(
+      200,
+      5
+    );
   });
 
   it('exposes hidden expenses and incomes based on preferences', () => {
@@ -489,8 +495,8 @@ describe('BudgetService background sync', () => {
     const expenses = service.getExpenses();
 
     expect(expenses).toHaveLength(1);
-    expect(expenses[0].isGroup).toBe(true);
-    expect(expenses[0].categoryName).toBe('Household Essentials');
+    expect(requireValue(expenses[0]).isGroup).toBe(true);
+    expect(requireValue(expenses[0]).categoryName).toBe('Household Essentials');
   });
 
   it('shows group rows instead of grouped leaf categories when enabled', () => {
@@ -549,8 +555,8 @@ describe('BudgetService background sync', () => {
 
     const [error] = service.getErrors();
     expect(error).toBeDefined();
-    expect(error.message).toContain('"code":503');
-    expect(error.message).not.toBe('[object Object]');
+    expect(requireValue(error).message).toContain('"code":503');
+    expect(requireValue(error).message).not.toBe('[object Object]');
   });
 
   it('recovers from recurring expense load failures', () => {

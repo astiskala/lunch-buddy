@@ -23,7 +23,7 @@ Lunch Buddy is an Angular PWA for tracking Lunch Money budget progress across th
 
 ### Prerequisites
 
-- Node.js `^24.15.0`
+- Node.js `^24.15.0` (npm enforces this range during installation)
 - npm `10+`
 
 ### Install and Run
@@ -89,7 +89,7 @@ DIAGNOSTICS_ADMIN_TOKEN=your_secret node tools/fetch-logs.mjs <supportCode>
 - `npm run test:integration` - Run integration tests
 - `npm run lint` - Run lint/style/format checks
 - `npm run lint:fix` - Auto-fix lint/style/format issues
-- `npm run typecheck` - Run TypeScript type checking
+- `npm run typecheck` - Check application, unit and integration tests, Playwright, and serverless API types
 - `npm run mcp:check` - Smoke-test the diagnostics MCP server
 - `npm run generate:env` - Regenerate runtime env module
 

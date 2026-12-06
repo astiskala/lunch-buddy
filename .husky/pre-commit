@@ -1,11 +1,12 @@
 #!/bin/sh
+set -e
 
 # Format staged files
 npx lint-staged
 
 # Type check
 echo "🔍 Type checking..."
-npx tsc --noEmit --pretty
+npm run typecheck
 
 # Run tests
 echo "🧪 Running tests..."

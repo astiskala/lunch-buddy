@@ -1,3 +1,4 @@
+import { requireValue } from '../../../test/require-value';
 import { TestBed } from '@angular/core/testing';
 import {
   HttpTestingController,
@@ -147,8 +148,8 @@ describe('LunchMoneyService', () => {
           is_income: false,
           exclude_from_budget: false,
           exclude_from_totals: false,
-          totals: mockSummary.categories[0].totals,
-          occurrence: mockSummary.categories[0].occurrences[0],
+          totals: requireValue(mockSummary.categories[0]).totals,
+          occurrence: requireValue(mockSummary.categories[0]).occurrences[0],
           order: 1,
           archived: false,
         },
@@ -312,7 +313,7 @@ describe('LunchMoneyService', () => {
       .getCategoryTransactions(null, '2025-11-01', '2025-11-30')
       .subscribe(response => {
         expect(response.transactions).toHaveLength(1);
-        expect(response.transactions[0].id).toBe(1);
+        expect(requireValue(response.transactions[0]).id).toBe(1);
         expect(response.has_more).toBe(false);
       });
 

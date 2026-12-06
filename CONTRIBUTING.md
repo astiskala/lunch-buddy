@@ -16,6 +16,8 @@ npm start
 
 `npm start` regenerates runtime environment values automatically.
 
+The npm install checks package engine requirements against the active Node version. Use `nvm use` before installing.
+
 ## Common Commands
 
 - `npm start` - Dev server
@@ -26,8 +28,12 @@ npm start
 - `npm run test:integration` - Integration tests
 - `npm run lint` - CI-style lint/style/format checks
 - `npm run lint:fix` - Auto-fix lint/style/format issues
-- `npm run typecheck` - TypeScript type checking
+- `npm run typecheck` - Check application, unit and integration tests, Playwright, and serverless API types
 - `npm run generate:env` - Regenerate `src/environments/runtime-env.generated.ts`
+
+CI checks every pull request to `main` with the full repository lint and formatting gate, TypeScript project checks, unit tests with coverage, integration tests, and a production build.
+
+Unit coverage minimums are 81% statements, 77% branches, 84% functions, and 83% lines. Type checking includes dependency declarations. Indexing an array or map requires handling a missing entry. Angular template diagnostics fail the build.
 
 ## Pre-PR Checklist
 
@@ -44,12 +50,14 @@ npm audit --omit=dev --audit-level=high
 npm run build
 ```
 
+For workflow changes, CI also runs `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12` and `bash .github/tests/dependabot-merge.sh` (requires jq).
+
 ## Git Hooks and Commit Format
 
 Husky runs these on pre-commit:
 
 1. `npx lint-staged`
-2. `npx tsc --noEmit --pretty`
+2. `npm run typecheck`
 3. `npm test`
 
 Commit messages must follow [Conventional Commits](https://www.conventionalcommits.org/).
