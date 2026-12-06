@@ -63,11 +63,9 @@ export const formatCurrencyWithCode = (
   const displayCurrency = resolveCurrency(currency, options.fallbackCurrency);
   const originalCurrency = normalizeCurrencyCode(options.originalCurrency);
 
-  if (originalCurrency && originalCurrency !== displayCurrency) {
-    return `${formatted} ${displayCurrency}`;
-  }
-
-  return formatted;
+  return originalCurrency && originalCurrency !== displayCurrency
+    ? `${formatted} ${displayCurrency}`
+    : formatted;
 };
 
 /**
@@ -80,10 +78,9 @@ export const resolveDisplayCurrency = (
   toBase: number | null,
   fallbackCurrency: string
 ): string => {
-  if (Number.isFinite(toBase)) {
-    return fallbackCurrency;
-  }
-  return normalizeCurrencyCode(originalCurrency) ?? fallbackCurrency;
+  return Number.isFinite(toBase)
+    ? fallbackCurrency
+    : (normalizeCurrencyCode(originalCurrency) ?? fallbackCurrency);
 };
 
 /**

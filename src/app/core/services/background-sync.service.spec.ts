@@ -53,11 +53,10 @@ interface RegistrationOverrides {
   };
 }
 
-type BudgetPreferencesPayload = Parameters<
-  BackgroundSyncService['updateBudgetPreferences']
->[0];
-
 describe('BackgroundSyncService', () => {
+  type BudgetPreferencesPayload = Parameters<
+    BackgroundSyncService['updateBudgetPreferences']
+  >[0];
   let loggerSpy: SpyObject<LoggerService>;
   let authServiceSpy: SpyObject<AuthService>;
   let apiKeySignal: WritableSignal<string | null>;

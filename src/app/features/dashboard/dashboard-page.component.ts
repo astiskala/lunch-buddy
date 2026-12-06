@@ -98,8 +98,9 @@ export class DashboardPageComponent {
     items: BudgetProgress[],
     statusFilter: StatusFilter
   ): BudgetProgress[] => {
-    if (statusFilter === 'all') return items;
-    return items.filter(item => item.status === statusFilter);
+    return statusFilter === 'all'
+      ? items
+      : items.filter(item => item.status === statusFilter);
   };
 
   protected readonly filteredVisibleItems = computed(() =>

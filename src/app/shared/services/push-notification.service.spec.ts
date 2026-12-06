@@ -16,14 +16,6 @@ interface MockNotificationCtor {
   new (title: string, options?: NotificationOptions): unknown;
 }
 
-type MutableGlobalWithNotification = Omit<typeof globalThis, 'Notification'> & {
-  Notification?: typeof Notification;
-};
-
-type MutableNavigatorWithServiceWorker = Omit<Navigator, 'serviceWorker'> & {
-  serviceWorker?: ServiceWorkerContainer;
-};
-
 class MockNotificationChannel implements NotificationChannel {
   supported = true;
   permission: NotificationPermission = 'default';
@@ -169,6 +161,15 @@ describe('PushNotificationService', () => {
 });
 
 describe('default notification channel', () => {
+  type MutableGlobalWithNotification = Omit<
+    typeof globalThis,
+    'Notification'
+  > & {
+    Notification?: typeof Notification;
+  };
+  type MutableNavigatorWithServiceWorker = Omit<Navigator, 'serviceWorker'> & {
+    serviceWorker?: ServiceWorkerContainer;
+  };
   let channel: NotificationChannel;
   let notificationBackup: typeof Notification | undefined;
   let serviceWorkerDescriptor: PropertyDescriptor | undefined;

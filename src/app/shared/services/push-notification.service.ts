@@ -24,10 +24,9 @@ const defaultNotificationChannel: NotificationChannel = {
     return typeof Notification !== 'undefined';
   },
   getPermission(): NotificationPermission {
-    if (typeof Notification === 'undefined') {
-      return 'denied';
-    }
-    return Notification.permission;
+    return typeof Notification === 'undefined'
+      ? 'denied'
+      : Notification.permission;
   },
   async requestPermission(): Promise<NotificationPermission> {
     if (

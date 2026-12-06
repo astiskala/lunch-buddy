@@ -104,11 +104,10 @@ export class CategoryCardComponent {
       }
 
       const isIncludeAll = this.includeAllTransactions();
-      if (this.lastIncludeAllTransactions === isIncludeAll) {
-        return;
-      }
-
-      if (this.isLoadingTransactions()) {
+      if (
+        this.lastIncludeAllTransactions === isIncludeAll ||
+        this.isLoadingTransactions()
+      ) {
         return;
       }
 
@@ -396,8 +395,7 @@ export class CategoryCardComponent {
   }
 
   formatDate(date: Date | null): string {
-    if (!date) return '—';
-    return formatMonthDay(date, this.locale);
+    return date ? formatMonthDay(date, this.locale) : '—';
   }
 
   getAmountColor(entry: ActivityEntry): string {
@@ -420,20 +418,21 @@ export class CategoryCardComponent {
   shouldShowOriginalAmount(entry: ActivityEntry): boolean {
     const originalCurrency = normalizeCurrencyCode(entry.originalCurrency);
     const displayCurrency = normalizeCurrencyCode(entry.currency);
-    if (!originalCurrency || !displayCurrency) {
-      return false;
-    }
-    if (originalCurrency === displayCurrency) {
-      return false;
-    }
-    return entry.originalAmount !== null && entry.originalAmount !== undefined;
+    return (
+      !!originalCurrency &&
+      !!displayCurrency &&
+      originalCurrency !== displayCurrency &&
+      entry.originalAmount !== null &&
+      entry.originalAmount !== undefined
+    );
   }
 
   private isPastDue(entry: ActivityEntry): boolean {
-    if (entry.kind !== 'upcoming' || !entry.date) {
-      return false;
-    }
-    return isPastDate(entry.date, this.referenceDate());
+    return (
+      entry.kind === 'upcoming' &&
+      !!entry.date &&
+      isPastDate(entry.date, this.referenceDate())
+    );
   }
 
   private safeItem(): BudgetProgress | null {
@@ -492,11 +491,8 @@ export class CategoryCardComponent {
         entry.date,
         parameters.windowRange
       );
-      if (!entryDate) {
-        continue;
-      }
-
       if (
+        !entryDate ||
         this.isDuplicateTransaction(
           entry.transaction_id,
           parameters.transactions
@@ -578,10 +574,7 @@ export class CategoryCardComponent {
       return null;
     }
     const number_ = Number(value);
-    if (!Number.isFinite(number_)) {
-      return null;
-    }
-    return number_.toString();
+    return Number.isFinite(number_) ? number_.toString() : null;
   }
 
   private shouldIncludeRecurringInstance(
@@ -633,13 +626,9 @@ export class CategoryCardComponent {
     windowRange: { start: Date; end: Date } | null
   ): Date | null {
     const entryDate = parseDateString(dateValue);
-    if (!entryDate) {
-      return null;
-    }
-    if (!this.isWithinWindowRange(entryDate, windowRange)) {
-      return null;
-    }
-    return entryDate;
+    return entryDate && this.isWithinWindowRange(entryDate, windowRange)
+      ? entryDate
+      : null;
   }
 
   private isDuplicateTransaction(
@@ -759,8 +748,7 @@ export class CategoryCardComponent {
   }
 
   private getActivityGroupKey(date: Date | null): string {
-    if (!date) return 'unknown';
-    return startOfDay(date).toDateString();
+    return date ? startOfDay(date).toDateString() : 'unknown';
   }
 
   private formatValue(

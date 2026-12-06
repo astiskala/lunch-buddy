@@ -124,6 +124,8 @@ export default tseslint.config(
       '@angular-eslint/prefer-standalone': 'error',
       '@angular-eslint/use-lifecycle-interface': 'error',
       // Enhanced Unicorn rules for stricter code quality
+      // Keep Google-style TypeScript documentation comments.
+      'unicorn/no-asterisk-prefix-in-documentation-comments': 'off',
       'unicorn/better-regex': 'error',
       'unicorn/catch-error-name': 'error',
       'unicorn/consistent-boolean-name': 'off', // Too strict
@@ -212,7 +214,7 @@ export default tseslint.config(
       'unicorn/prefer-string-starts-ends-with': 'error',
       'unicorn/prefer-string-trim-start-end': 'error',
       'unicorn/prefer-switch': 'error',
-      'unicorn/prefer-ternary': 'error',
+      'unicorn/prefer-ternary': ['error', 'only-single-line'],
       'unicorn/prefer-top-level-await': 'warn', // Warn instead of error
       'unicorn/prefer-url-href': 'error',
       'unicorn/relative-url-style': 'error',
@@ -396,6 +398,7 @@ export default tseslint.config(
   {
     files: ['**/*.spec.ts', '**/*.integration.spec.ts', 'src/test/**/*.ts'],
     rules: {
+      '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
       'unicorn/no-global-object-property-assignment': 'off',
       'unicorn/no-null': 'off',
       'unicorn/no-error-property-assignment': 'off',

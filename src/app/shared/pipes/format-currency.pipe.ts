@@ -18,6 +18,7 @@ export class FormatCurrencyPipe implements PipeTransform {
 
   transform(
     value: number | null | undefined,
+    // eslint-disable-next-line unicorn/prefer-options-parameter -- Angular pipe arguments are positional.
     currency: string | null = null,
     fallbackCurrency = 'USD',
     options: Omit<FormatCurrencyOptions, 'locale' | 'fallbackCurrency'> = {}

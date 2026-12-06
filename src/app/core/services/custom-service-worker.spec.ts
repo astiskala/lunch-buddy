@@ -3,8 +3,6 @@ import { vi } from 'vitest';
 import { createDeferred } from '../../../test/deferred';
 
 type Handler = (request: Request) => Promise<Response>;
-type ApiRequestMatcher = (url: URL) => boolean;
-type AppShellRequestMatcher = (request: Request, url: URL) => boolean;
 interface RawAlert {
   categoryId: number | null;
   categoryName: string;
@@ -19,24 +17,6 @@ interface EnrichedAlert extends RawAlert {
   magnitude: number;
 }
 
-type NotificationPayloadBuilder = (
-  alerts: EnrichedAlert[],
-  preferredCurrency: string | null,
-  monthProgress: number
-) => { title: string; body: string };
-
-type AlertFilter = (
-  progress: RawAlert[],
-  hiddenCategoryIds: (number | null)[],
-  monthProgress: number
-) => RawAlert[];
-
-type AlertEnricher = (
-  alerts: RawAlert[],
-  monthProgress: number
-) => EnrichedAlert[];
-
-type SignatureBuilder = (alerts: EnrichedAlert[]) => string;
 interface ApiTestContext {
   handler: Handler;
   cacheName: string;
@@ -79,11 +59,8 @@ const createNavigationRequest = (url: URL): Request => {
   }
 };
 
-const createAuthenticatedRequest = (
-  url: string,
-  includeAcceptHeader = false
-): Request =>
-  new Request(url, {
+const createSummaryRequest = (includeAcceptHeader = false): Request =>
+  new Request(API_SUMMARY_URL, {
     headers: includeAcceptHeader
       ? { ...AUTH_HEADERS, Accept: 'application/json' }
       : AUTH_HEADERS,
@@ -93,6 +70,23 @@ const createRootNavigationRequest = (): Request =>
   createNavigationRequest(new URL('/', globalThis.location.origin));
 
 describe('custom service worker API handler', () => {
+  type SignatureBuilder = (alerts: EnrichedAlert[]) => string;
+  type AlertFilter = (
+    progress: RawAlert[],
+    hiddenCategoryIds: (number | null)[],
+    monthProgress: number
+  ) => RawAlert[];
+  type AlertEnricher = (
+    alerts: RawAlert[],
+    monthProgress: number
+  ) => EnrichedAlert[];
+  type NotificationPayloadBuilder = (
+    alerts: EnrichedAlert[],
+    preferredCurrency: string | null,
+    monthProgress: number
+  ) => { title: string; body: string };
+  type AppShellRequestMatcher = (request: Request, url: URL) => boolean;
+  type ApiRequestMatcher = (url: URL) => boolean;
   let originalImportScripts: unknown;
   let originalFetch: unknown;
   let originalClients: unknown;
@@ -110,30 +104,26 @@ describe('custom service worker API handler', () => {
   let buildSignature: SignatureBuilder | undefined;
 
   const resolveApiTestContext = (): ApiTestContext | undefined => {
-    if (typeof caches === 'undefined' || !apiHandler || !apiCacheName) {
-      return undefined;
-    }
-
-    return { handler: apiHandler, cacheName: apiCacheName };
+    return typeof caches === 'undefined' || !apiHandler || !apiCacheName
+      ? undefined
+      : { handler: apiHandler, cacheName: apiCacheName };
   };
 
   const resolveShellTestContext = (): ShellTestContext | undefined => {
-    if (typeof caches === 'undefined' || !appShellHandler || !shellCacheName) {
-      return undefined;
-    }
-
-    return { handler: appShellHandler, cacheName: shellCacheName };
+    return typeof caches === 'undefined' || !appShellHandler || !shellCacheName
+      ? undefined
+      : { handler: appShellHandler, cacheName: shellCacheName };
   };
 
   const setFetchResponse = (response: Response): void => {
     (globalThis as { fetch?: unknown }).fetch = () => Promise.resolve(response);
   };
 
-  const setFailingFetch = (message = 'network down'): void => {
+  const setFailingFetch = (): void => {
     const failingFetch: typeof fetch = (
       _input: RequestInfo | URL,
       _init?: RequestInit
-    ) => Promise.reject(new Error(message));
+    ) => Promise.reject(new Error('network down'));
 
     Object.defineProperty(globalThis, 'fetch', {
       value: failingFetch,
@@ -311,7 +301,7 @@ describe('custom service worker API handler', () => {
       return;
     }
 
-    const request = createAuthenticatedRequest(API_SUMMARY_URL, true);
+    const request = createSummaryRequest(true);
 
     const networkPayload = JSON.stringify({ ok: true });
     const networkResponse = new Response(networkPayload, { status: 200 });
@@ -333,7 +323,7 @@ describe('custom service worker API handler', () => {
       return;
     }
 
-    const request = createAuthenticatedRequest(API_SUMMARY_URL, true);
+    const request = createSummaryRequest(true);
 
     const cachedResponse = new Response('cached-auth', { status: 200 });
     const cache = await caches.open(context.cacheName);
@@ -393,7 +383,7 @@ describe('custom service worker API handler', () => {
       return;
     }
 
-    const request = createAuthenticatedRequest(API_SUMMARY_URL);
+    const request = createSummaryRequest();
 
     const cache = await caches.open(context.cacheName);
     await cache.put(
@@ -413,7 +403,7 @@ describe('custom service worker API handler', () => {
       return;
     }
 
-    const request = createAuthenticatedRequest(API_SUMMARY_URL);
+    const request = createSummaryRequest();
 
     const cache = await caches.open(context.cacheName);
     await cache.put(request, new Response('stale-auth-cache', { status: 200 }));
@@ -431,7 +421,7 @@ describe('custom service worker API handler', () => {
       return;
     }
 
-    const request = createAuthenticatedRequest(API_SUMMARY_URL);
+    const request = createSummaryRequest();
 
     // Return a non-OK response with no cache available.
     setFetchResponse(new Response('Unauthorized', { status: 401 }));
@@ -452,7 +442,7 @@ describe('custom service worker API handler', () => {
       return;
     }
 
-    const request = createAuthenticatedRequest(API_SUMMARY_URL);
+    const request = createSummaryRequest();
 
     const abortError = new Error('AbortError');
     Object.defineProperty(abortError, 'name', {

@@ -8,9 +8,5 @@ export const loginRedirectGuard: CanActivateFn = async () => {
 
   await authService.ready();
 
-  if (authService.hasApiKey()) {
-    return router.parseUrl('/dashboard');
-  }
-
-  return true;
+  return authService.hasApiKey() ? router.parseUrl('/dashboard') : true;
 };
