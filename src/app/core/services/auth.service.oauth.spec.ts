@@ -27,6 +27,35 @@ const oauthRecord = (
 });
 
 describe('AuthService with OAuth', () => {
+  // A FIFO Web Lock, so tests can hold the refresh lock as another tab or
+  // the service worker would.
+  const installLocks = () => {
+    let tail: Promise<unknown> = Promise.resolve();
+    const request = vi.fn((_name: string, task: () => Promise<unknown>) => {
+      const previous = tail;
+      const run = (async () => {
+        await previous;
+        return task();
+      })();
+      tail = (async () => {
+        try {
+          await run;
+        } catch {
+          // A failed holder still releases the lock.
+        }
+      })();
+      return run;
+    });
+    Object.defineProperty(globalThis.navigator, 'locks', {
+      value: { request },
+      configurable: true,
+    });
+    return request;
+  };
+  const removeLocks = () => {
+    delete (globalThis.navigator as { locks?: unknown }).locks;
+  };
+
   let oauthService: {
     apiBase: ReturnType<typeof vi.fn>;
     refresh: Mock<(refreshToken: string) => Promise<OAuthTokens>>;
@@ -339,6 +368,40 @@ describe('AuthService with OAuth', () => {
       );
       expect(await service.isConnected()).toBe(false);
     });
+
+    it('waits for an in-flight worker refresh and revokes its new grant', async () => {
+      installLocks();
+      try {
+        seed();
+        const service = await createLoadedService();
+        const workerRefresh = createDeferred<undefined>();
+        // The service worker holds the lock while it rotates the grant.
+        const worker = navigator.locks.request(
+          'lunchbuddy_oauth_refresh',
+          async () => {
+            await workerRefresh.promise;
+            seed({ refreshToken: 'refresh-sw', updatedAt: 2 });
+          }
+        );
+
+        const signingOut = service.disconnect();
+        await Promise.resolve();
+        expect(oauthService.revoke).not.toHaveBeenCalled();
+
+        workerRefresh.resolve(undefined);
+        await worker;
+        await signingOut;
+
+        expect(oauthService.revoke).toHaveBeenCalledTimes(1);
+        expect(oauthService.revoke).toHaveBeenCalledWith(
+          'refresh-sw',
+          'refresh_token'
+        );
+        expect(store.oauth).toBeUndefined();
+      } finally {
+        removeLocks();
+      }
+    });
   });
 
   describe('refresh edge cases', () => {
@@ -449,6 +512,52 @@ describe('AuthService with OAuth', () => {
       expect(await service.getAccessToken()).toBe('access-other');
       expect(service.getAuthMethod()).toBe('oauth');
       expect(store.oauth?.refreshToken).toBe('refresh-other');
+    });
+
+    it('does not overwrite a grant another tab saved during the refresh', async () => {
+      seed(expired());
+      oauthService.refresh.mockImplementation(() => {
+        // Another tab signed in again while this refresh was in flight.
+        seed({
+          accessToken: 'access-other',
+          refreshToken: 'refresh-other',
+          updatedAt: 5,
+        });
+        return Promise.resolve({
+          accessToken: 'access-2',
+          refreshToken: 'refresh-2',
+          expiresAt: Date.now() + HOUR_MS,
+        });
+      });
+      const service = createService();
+
+      expect(await service.getAccessToken()).toBe('access-other');
+      expect(store.oauth?.refreshToken).toBe('refresh-other');
+      expect(oauthService.revoke).toHaveBeenCalledWith(
+        'refresh-2',
+        'refresh_token'
+      );
+    });
+
+    it('does not restore a grant cleared during the refresh', async () => {
+      seed(expired());
+      oauthService.refresh.mockImplementation(() => {
+        store.oauth = undefined;
+        return Promise.resolve({
+          accessToken: 'access-2',
+          refreshToken: 'refresh-2',
+          expiresAt: Date.now() + HOUR_MS,
+        });
+      });
+      const service = createService();
+
+      expect(await service.getAccessToken()).toBeNull();
+      expect(service.getAuthMethod()).toBeNull();
+      expect(store.oauth).toBeUndefined();
+      expect(oauthService.revoke).toHaveBeenCalledWith(
+        'refresh-2',
+        'refresh_token'
+      );
     });
 
     it('serializes refreshes through the Web Lock when available', async () => {

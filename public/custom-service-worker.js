@@ -869,6 +869,13 @@ async function getOAuthAccessToken(
       return null;
     }
 
+    // Sign-out or a new sign-in may have replaced the grant without the
+    // lock while this refresh was in flight. Never restore or overwrite it.
+    const latest = await store.load();
+    if (latest?.refreshToken !== record.refreshToken) {
+      return null;
+    }
+
     // The old refresh token is now spent, so save before releasing the lock.
     const next = {
       ...record,

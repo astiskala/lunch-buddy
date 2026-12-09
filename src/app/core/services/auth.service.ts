@@ -143,13 +143,16 @@ export class AuthService {
     const local = this.oauthConnection;
     this.clearState();
 
-    // Another tab or the service worker may have rotated the refresh token;
-    // revoke the latest one.
-    const latest = (await this.readStoredConnection()) ?? local;
-    await this.queueWrite(() => this.store.clear());
-    if (latest) {
-      await this.revokeOAuthConnection(latest);
-    }
+    // Hold the refresh lock so a rotation in another tab or the service
+    // worker finishes first; then revoke its latest refresh token and clear
+    // the store before anyone can rotate it again.
+    await this.withRefreshLock(async () => {
+      const latest = (await this.readStoredConnection()) ?? local;
+      await this.queueWrite(() => this.store.clear());
+      if (latest) {
+        await this.revokeOAuthConnection(latest);
+      }
+    });
     await this.siteDataService.clearSiteData();
   }
 
@@ -244,6 +247,10 @@ export class AuthService {
         void this.revokeOAuthConnection(refreshed);
         return null;
       }
+      const replaced = await this.grantReplacedDuring(current, refreshed);
+      if (replaced !== undefined) {
+        return replaced;
+      }
       this.applyOAuthConnection(refreshed);
       // Still under the lock, so the service worker sees the rotated token.
       await this.saveConnection(refreshed);
@@ -328,6 +335,29 @@ export class AuthService {
 
   private isFresh(connection: StoredOAuthConnection): boolean {
     return connection.expiresAt - ACCESS_TOKEN_EXPIRY_SKEW_MS > Date.now();
+  }
+
+  /**
+   * A write made without the lock (a sign-in, or a clear after a terminal
+   * error) may have replaced the grant while `refreshed` was fetched. If so,
+   * revokes `refreshed`, adopts what is stored and returns its access token
+   * (null when signed out). Returns undefined when the grant is unchanged.
+   */
+  private async grantReplacedDuring(
+    current: StoredOAuthConnection,
+    refreshed: StoredOAuthConnection
+  ): Promise<string | null | undefined> {
+    const stored = await this.readStoredConnection();
+    if (stored === undefined || stored?.refreshToken === current.refreshToken) {
+      return undefined;
+    }
+    void this.revokeOAuthConnection(refreshed);
+    if (!stored) {
+      this.clearOAuthState();
+      return null;
+    }
+    this.applyOAuthConnection(stored);
+    return stored.accessToken;
   }
 
   private async withRefreshLock<T>(task: () => Promise<T>): Promise<T> {

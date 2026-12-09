@@ -1003,6 +1003,51 @@ describe('custom service worker API handler', () => {
       expect(store.record).toBe(original);
     });
 
+    it('does not restore a grant cleared by sign-out during the refresh', async ({
+      skip,
+    }) => {
+      const getToken = requireTestHandler(getOAuthAccessToken, skip);
+      const store = createStore(oauthRecord({ expiresAt: Date.now() - 1000 }));
+      (globalThis as { fetch?: unknown }).fetch = () => {
+        store.record = null;
+        return Promise.resolve(
+          Response.json({
+            access_token: 'access-2',
+            refresh_token: 'refresh-2',
+          })
+        );
+      };
+
+      expect(await getToken(null, store)).toBeNull();
+      expect(store.save).not.toHaveBeenCalled();
+      expect(store.record).toBeNull();
+    });
+
+    it('does not overwrite a grant saved during the refresh', async ({
+      skip,
+    }) => {
+      const getToken = requireTestHandler(getOAuthAccessToken, skip);
+      const store = createStore(oauthRecord({ expiresAt: Date.now() - 1000 }));
+      const replacement = oauthRecord({
+        accessToken: 'access-new',
+        refreshToken: 'refresh-new',
+        updatedAt: 5,
+      });
+      (globalThis as { fetch?: unknown }).fetch = () => {
+        store.record = replacement;
+        return Promise.resolve(
+          Response.json({
+            access_token: 'access-2',
+            refresh_token: 'refresh-2',
+          })
+        );
+      };
+
+      expect(await getToken(null, store)).toBeNull();
+      expect(store.save).not.toHaveBeenCalled();
+      expect(store.record).toBe(replacement);
+    });
+
     it('returns null without a token endpoint to refresh against', async ({
       skip,
     }) => {
