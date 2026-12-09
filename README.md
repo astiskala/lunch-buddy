@@ -41,6 +41,9 @@ These are optional and can be provided with `NG_APP_*` keys:
 
 - `NG_APP_LUNCHMONEY_API_BASE` - Base URL for Lunch Money API (or `/v2` for mock API)
 - `NG_APP_LUNCHMONEY_API_KEY` - Default API key for local/dev usage
+- `NG_APP_LUNCHMONEY_OAUTH_CLIENT_ID` - OAuth client ID (defaults to the Lunch Buddy public client)
+- `NG_APP_LUNCHMONEY_OAUTH_ISSUER` - OAuth issuer (defaults to `https://api-alpha.lunchmoney.dev`)
+- `NG_APP_LUNCHMONEY_OAUTH_API_BASE` - API base for OAuth tokens (defaults to `<issuer>/v2`)
 
 Values are baked into `src/environments/runtime-env.generated.ts` via `npm run generate:env`.
 
@@ -55,7 +58,8 @@ npm start
 Notes:
 
 - `/v2` is proxied to `https://alpha.lunchmoney.dev` during local dev.
-- Mock login accepts keys with length `>= 11`.
+- The mock API is reached through the default API key; the login page only
+  offers OAuth sign-in.
 
 ## Diagnostics (Optional)
 
@@ -93,9 +97,24 @@ DIAGNOSTICS_ADMIN_TOKEN=your_secret node tools/fetch-logs.mjs <supportCode>
 - `npm run mcp:check` - Smoke-test the diagnostics MCP server
 - `npm run generate:env` - Regenerate runtime env module
 
-## Security and API Key Storage
+## Sign-In and Credential Storage
 
-When entered in the login screen, the Lunch Money API key is stored in browser `localStorage`.
+Lunch Buddy signs in with Lunch Money OAuth as a public client: authorization
+code with PKCE (`S256`), exchanged in the browser with no client secret. The
+access and refresh tokens are stored in browser `localStorage`. Refresh tokens
+rotate on every use, so refreshes are serialized across tabs with a Web Lock.
+Disconnecting revokes the grant.
+
+The OAuth client accepts these redirect URIs:
+
+- `https://lunch-buddy.app/auth/callback`
+- `http://localhost:<any port>/auth/callback` for local development
+
+Self-hosted copies on another domain must register their own public client
+with their own redirect URI and set `NG_APP_LUNCHMONEY_OAUTH_CLIENT_ID`.
+
+Connections made with an API key before OAuth was introduced keep working
+until the user disconnects. New connections can only use OAuth.
 
 ## Contributing
 

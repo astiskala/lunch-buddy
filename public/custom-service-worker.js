@@ -51,6 +51,7 @@ const MAX_CACHE_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 const defaultConfig = () => ({
   apiKey: null,
+  connectionId: null,
   apiBaseUrl: DEFAULT_API_BASE,
   preferences: {
     hiddenCategoryIds: [],
@@ -144,6 +145,7 @@ globalThis.addEventListener('activate', event => {
 function isApiRequest(url) {
   return (
     url.hostname === 'api.lunchmoney.dev' ||
+    url.hostname === 'api-alpha.lunchmoney.dev' ||
     url.hostname === 'api.lunchmoney.app' ||
     url.hostname === 'dev.lunchmoney.app' ||
     (url.hostname === 'localhost' &&
@@ -1211,7 +1213,7 @@ async function storeConfig(config) {
   const nextConfig = config ?? defaultConfig();
   const db = await openDb();
   if (!db) {
-    if (didApiKeyChange(defaultConfig().apiKey, nextConfig.apiKey)) {
+    if (didConnectionChange(defaultConfig(), nextConfig)) {
       await clearApiCache();
     }
     return;
@@ -1221,7 +1223,7 @@ async function storeConfig(config) {
   await putValue(db, CONFIG_STORE, CONFIG_KEY, nextConfig);
   db.close();
 
-  if (didApiKeyChange(previousConfig?.apiKey ?? null, nextConfig.apiKey)) {
+  if (didConnectionChange(previousConfig, nextConfig)) {
     await clearApiCache();
   }
 }
@@ -1276,8 +1278,13 @@ function getValue(db, storeName, key) {
   });
 }
 
-function didApiKeyChange(previousApiKey, nextApiKey) {
-  return (previousApiKey ?? null) !== (nextApiKey ?? null);
+// OAuth access tokens rotate, so prefer the stable connection ID when present.
+function connectionKey(config) {
+  return config?.connectionId ?? config?.apiKey ?? null;
+}
+
+function didConnectionChange(previousConfig, nextConfig) {
+  return connectionKey(previousConfig) !== connectionKey(nextConfig);
 }
 
 async function clearApiCache() {

@@ -77,7 +77,12 @@ npm start
 ```
 
 The dev server proxies `/v2` to `https://alpha.lunchmoney.dev`.
-Any key with length `>= 11` works with the mock API flow.
+Any key with length `>= 11` works with the mock API flow. The login page
+only offers OAuth, so the mock API is reached through this default key.
+
+To test OAuth sign-in, run `npm start` without these variables and choose
+"Sign in with Lunch Money". Any `http://localhost` port works as the redirect.
+Until the client is approved, only its owner can authorize it.
 
 ## Reporting Issues
 

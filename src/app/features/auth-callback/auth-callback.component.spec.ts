@@ -1,0 +1,97 @@
+import { TestBed } from '@angular/core/testing';
+import { provideZonelessChangeDetection } from '@angular/core';
+import { Router, provideRouter } from '@angular/router';
+import { of, throwError } from 'rxjs';
+import { vi } from 'vitest';
+import { AuthCallbackComponent } from './auth-callback.component';
+import { AuthService } from '../../core/services/auth.service';
+import { LunchMoneyService } from '../../core/services/lunchmoney.service';
+import { OAuthError, OAuthService } from '../../core/services/oauth.service';
+
+describe('AuthCallbackComponent', () => {
+  const tokens = {
+    accessToken: 'access-1',
+    refreshToken: 'refresh-1',
+    expiresAt: Date.now() + 3_600_000,
+  };
+
+  let oauthService: { completeAuthorization: ReturnType<typeof vi.fn> };
+  let authService: {
+    setOAuthTokens: ReturnType<typeof vi.fn>;
+    setOAuthIdentity: ReturnType<typeof vi.fn>;
+    getAuthMethod: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
+  };
+  let lunchmoneyService: { getUser: ReturnType<typeof vi.fn> };
+
+  const render = async () => {
+    TestBed.configureTestingModule({
+      imports: [AuthCallbackComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideRouter([]),
+        { provide: OAuthService, useValue: oauthService },
+        { provide: AuthService, useValue: authService },
+        { provide: LunchMoneyService, useValue: lunchmoneyService },
+      ],
+    });
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(AuthCallbackComponent);
+    fixture.detectChanges();
+    // Sign-in completes asynchronously; wait until it navigates.
+    await vi.waitFor(() => {
+      expect(navigate).toHaveBeenCalled();
+    });
+    fixture.detectChanges();
+    return { element: fixture.nativeElement as HTMLElement, navigate };
+  };
+
+  beforeEach(() => {
+    oauthService = { completeAuthorization: vi.fn().mockResolvedValue(tokens) };
+    authService = {
+      setOAuthTokens: vi.fn(),
+      setOAuthIdentity: vi.fn(),
+      getAuthMethod: vi.fn().mockReturnValue('oauth'),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+    };
+    lunchmoneyService = {
+      getUser: vi.fn().mockReturnValue(of({ id: 18_328, account_id: 18_221 })),
+    };
+  });
+
+  it('stores tokens, binds the identity, and opens the dashboard', async () => {
+    const { navigate } = await render();
+
+    expect(authService.setOAuthTokens).toHaveBeenCalledWith(tokens);
+    expect(authService.setOAuthIdentity).toHaveBeenCalledWith(18_328, 18_221);
+    expect(navigate).toHaveBeenCalledWith(['/dashboard'], { replaceUrl: true });
+  });
+
+  it('explains a declined authorization', async () => {
+    oauthService.completeAuthorization.mockRejectedValue(
+      new OAuthError('access_denied', true)
+    );
+    authService.getAuthMethod.mockReturnValue(null);
+
+    const { element } = await render();
+
+    expect(element.querySelector('h1')?.textContent).toBe('Sign-in failed');
+    expect(element.textContent).toContain('You chose not to connect');
+    expect(authService.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('discards the new tokens when the identity check fails', async () => {
+    lunchmoneyService.getUser.mockReturnValue(
+      throwError(() => new Error('401'))
+    );
+
+    const { element, navigate } = await render();
+
+    expect(authService.disconnect).toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalledWith(['/dashboard'], {
+      replaceUrl: true,
+    });
+    expect(element.textContent).toContain('We could not connect');
+  });
+});

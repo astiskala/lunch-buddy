@@ -10,6 +10,14 @@ export const routes: Routes = [
     canActivate: [loginRedirectGuard],
   },
   {
+    path: 'auth/callback',
+    loadComponent: async () => {
+      const callbackPage =
+        await import('./features/auth-callback/auth-callback.component');
+      return callbackPage.AuthCallbackComponent;
+    },
+  },
+  {
     path: 'dashboard',
     loadComponent: async () => {
       const dashboardPage =

@@ -18,45 +18,25 @@
       </p>
     </header>
 
-    <form (submit)="$event.preventDefault(); onSubmit()" class="login-form">
-      <div class="form-group">
-        <label for="apiKey">API Key</label>
-        <input
-          type="password"
-          id="apiKey"
-          [value]="apiKey()"
-          (input)="onApiKeyChange($any($event.target).value)"
-          placeholder="Enter your API key"
-          required
-          autocomplete="off" />
-        @if (errorMessage()) {
-          <span class="error-message">{{ errorMessage() }}</span>
-        }
-      </div>
-
+    <div class="oauth-sign-in">
       <button
-        type="submit"
+        type="button"
         class="submit-button"
-        [disabled]="!canSubmit()"
-        [attr.aria-disabled]="!canSubmit()">
-        @if (isSubmitting()) {
-          <span>Logging in...</span>
+        [disabled]="isRedirecting()"
+        [attr.aria-disabled]="isRedirecting()"
+        (click)="onSignIn()">
+        @if (isRedirecting()) {
+          <span>Redirecting to Lunch Money...</span>
         } @else {
-          <span>Continue</span>
+          <span>Sign in with Lunch Money</span>
         }
       </button>
-    </form>
+      @if (errorMessage()) {
+        <span class="error-message" role="alert">{{ errorMessage() }}</span>
+      }
+    </div>
 
     <footer class="login-footer" aria-label="Developer resources">
-      <p>
-        Don't have an API key?
-        <a
-          href="https://my.lunchmoney.app/developers"
-          target="_blank"
-          rel="noopener noreferrer">
-          Get one from Lunch Money
-        </a>
-      </p>
       <p>
         Want to learn more or get help?
         <a

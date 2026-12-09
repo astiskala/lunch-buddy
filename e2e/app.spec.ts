@@ -10,22 +10,21 @@ test.describe('Login Flow', () => {
 
     // Check for key elements
     await expect(page.locator('h1')).toContainText(/login|sign in/i);
-    await expect(page.locator('input[type="password"]')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Sign in with Lunch Money' })
+    ).toBeEnabled();
+    await expect(page.locator('input')).toHaveCount(0);
   });
 
-  test('should validate API key input', async ({ page }) => {
-    await page.goto('/login');
+  test('should show an error when a sign-in callback is not expected', async ({
+    page,
+  }) => {
+    await page.goto('/auth/callback?code=stray&state=unknown');
 
-    // Try to submit without entering API key
-    const submitButton = page.locator('button[type="submit"]');
-    await expect(submitButton).toBeDisabled();
-
-    // Enter invalid API key format
-    const apiKeyInput = page.locator('input[type="password"]');
-    await apiKeyInput.fill('short');
-
-    // Should still be invalid
-    await expect(submitButton).toBeDisabled();
+    await expect(page.locator('h1')).toHaveText('Sign-in failed');
+    await expect(
+      page.getByRole('link', { name: 'Back to sign in' })
+    ).toBeVisible();
   });
 
   test('should have no accessibility violations on login page', async ({

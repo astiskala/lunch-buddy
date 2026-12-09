@@ -1,0 +1,17 @@
+<main class="login-container" role="main">
+  <section class="login-card" aria-live="polite">
+    <header class="login-header">
+      @if (errorMessage()) {
+        <h1>Sign-in failed</h1>
+        <p class="login-description">{{ errorMessage() }}</p>
+      } @else {
+        <h1>Connecting…</h1>
+        <p class="login-description">Finishing sign-in with Lunch Money.</p>
+      }
+    </header>
+
+    @if (errorMessage()) {
+      <a routerLink="/login" class="submit-button">Back to sign in</a>
+    }
+  </section>
+</main>

@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import {
   PLATFORM_ID,
+  computed,
   provideZonelessChangeDetection,
   signal,
   WritableSignal,
@@ -14,6 +15,7 @@ import { createDeferred } from '../../../test/deferred';
 import { BackgroundSyncService } from './background-sync.service';
 import { LoggerService } from './logger.service';
 import { AuthService } from './auth.service';
+import { environment } from '../../../environments/environment';
 
 interface PrivateApi {
   updateApiCredentials(apiKey: string | null): Promise<void>;
@@ -74,9 +76,15 @@ describe('BackgroundSyncService', () => {
     authServiceSpy = createSpyObject<AuthService>('AuthService', [
       'getApiKey',
       'getApiKeySignal',
+      'getConnectionIdSignal',
+      'getApiBase',
     ]);
     authServiceSpy.getApiKey.mockImplementation(() => apiKeySignal());
     authServiceSpy.getApiKeySignal.mockReturnValue(apiKeySignal.asReadonly());
+    authServiceSpy.getConnectionIdSignal.mockReturnValue(
+      computed(() => apiKeySignal())
+    );
+    authServiceSpy.getApiBase.mockReturnValue(environment.lunchmoneyApiBase);
 
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({

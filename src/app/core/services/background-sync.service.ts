@@ -25,6 +25,7 @@ interface BudgetPreferencesPayload {
 
 interface BackgroundConfigPayload {
   apiKey: string | null;
+  connectionId: string | null;
   apiBaseUrl: string;
   preferences: BudgetPreferencesPayload;
 }
@@ -38,11 +39,13 @@ export class BackgroundSyncService {
   private readonly authService = inject(AuthService);
   private readonly apiBaseUrl = environment.lunchmoneyApiBase;
   private readonly apiKey = this.authService.getApiKeySignal();
+  private readonly connectionId = this.authService.getConnectionIdSignal();
 
   private registrationPromise: Promise<ServiceWorkerRegistration | null> | null =
     null;
   private currentConfig: BackgroundConfigPayload = {
     apiKey: null,
+    connectionId: null,
     apiBaseUrl: this.apiBaseUrl,
     preferences: {
       hiddenCategoryIds: [],
@@ -53,14 +56,19 @@ export class BackgroundSyncService {
 
   constructor() {
     effect(() => {
-      void this.updateApiCredentials(this.apiKey());
+      void this.updateApiCredentials(this.apiKey(), this.connectionId());
     });
   }
 
-  private async updateApiCredentials(apiKey: string | null): Promise<void> {
+  private async updateApiCredentials(
+    apiKey: string | null,
+    connectionId: string | null
+  ): Promise<void> {
     this.currentConfig = {
       ...this.currentConfig,
       apiKey,
+      connectionId,
+      apiBaseUrl: this.authService.getApiBase(),
     };
 
     if (!this.isBrowser()) {
