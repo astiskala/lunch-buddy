@@ -7,6 +7,7 @@ import {
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { LunchMoneyService } from './lunchmoney.service';
+import { RecurringExpense } from '../models/lunchmoney.types';
 
 describe('LunchMoneyService', () => {
   let service: LunchMoneyService;
@@ -235,6 +236,98 @@ describe('LunchMoneyService', () => {
     );
     expect(request.request.method).toBe('GET');
     request.flush(mockRecurring);
+  });
+
+  describe('recurring item mapping', () => {
+    const recurringItem = (overrides: {
+      payee?: string | null;
+      overridePayee?: string | null;
+      description?: string | null;
+      notes?: string | null;
+      status?: 'reviewed' | 'suggested';
+      categoryId?: number | null;
+      hasOverrides?: boolean;
+      hasMatches?: boolean;
+    }) => ({
+      id: 9,
+      description: overrides.description ?? null,
+      status: overrides.status ?? 'suggested',
+      transaction_criteria: {
+        start_date: null,
+        end_date: null,
+        granularity: 'week' as const,
+        quantity: 2,
+        anchor_date: '2025-11-03',
+        payee: overrides.payee ?? null,
+        amount: '-20.00',
+        to_base: -20,
+        currency: 'usd',
+        plaid_account_id: null,
+        manual_account_id: null,
+      },
+      overrides:
+        overrides.hasOverrides === false
+          ? null
+          : {
+              payee: overrides.overridePayee ?? null,
+              notes: overrides.notes ?? null,
+              category_id: overrides.categoryId ?? null,
+            },
+      matches:
+        overrides.hasMatches === false
+          ? null
+          : { expected_occurrence_dates: [], found_transactions: [] },
+    });
+
+    const mapOne = (item: ReturnType<typeof recurringItem>) => {
+      let result: RecurringExpense | undefined;
+      service
+        .getRecurringExpenses('2025-11-01', '2025-11-30')
+        .subscribe(expenses => {
+          result = expenses[0];
+        });
+      httpMock
+        .expectOne(request => request.url.includes('/recurring_items'))
+        .flush({ recurring_items: [item] });
+      return result;
+    };
+
+    it.each([
+      [{ overridePayee: ' Gym ', payee: 'GYM LLC' }, 'Gym'],
+      [{ overridePayee: ' '.repeat(3), payee: ' GYM LLC ' }, 'GYM LLC'],
+      [{ overridePayee: null, payee: '  ' }, 'Unknown payee'],
+      [{ hasOverrides: false, payee: null }, 'Unknown payee'],
+    ])('picks the payee from %o', (fields, expected) => {
+      expect(mapOne(recurringItem(fields))?.payee).toBe(expected);
+    });
+
+    it('prefers the description, then the notes', () => {
+      expect(
+        mapOne(recurringItem({ description: 'Desc', notes: 'Note' }))
+          ?.description
+      ).toBe('Desc');
+      expect(mapOne(recurringItem({ notes: 'Note' }))?.description).toBe(
+        'Note'
+      );
+      expect(
+        mapOne(recurringItem({ hasOverrides: false }))?.description
+      ).toBeNull();
+    });
+
+    it('maps suggested items without matches or overrides', () => {
+      expect(
+        mapOne(recurringItem({ hasOverrides: false, hasMatches: false }))
+      ).toEqual(
+        expect.objectContaining({
+          cadence: '2 week',
+          type: 'suggested',
+          next_occurrence: null,
+          found_transactions: [],
+          category_id: null,
+        })
+      );
+      expect(mapOne(recurringItem({ categoryId: 4 }))?.category_id).toBe(4);
+    });
   });
 
   it('should include no-cache headers in all requests', () => {

@@ -8,7 +8,7 @@ import {
   Transaction,
 } from '../../core/models/lunchmoney.types';
 import { LunchMoneyService } from '../../core/services/lunchmoney.service';
-import { of } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import {
   createSpyObj as createSpyObject,
   type SpyObj as SpyObject,
@@ -917,6 +917,307 @@ describe('CategoryCardComponent', () => {
       anchor?.click();
       fixture.detectChanges();
       expect(component.showDetails()).toBe(true);
+    });
+  });
+
+  describe('loading transactions', () => {
+    const response = (transactions: Transaction[]) => ({
+      transactions,
+      has_more: false,
+    });
+    const responseWith = (id: number, payee: string) =>
+      of(response([buildTransaction({ id, payee })]));
+    const transactionCalls = () =>
+      mockLunchmoneyService.getCategoryTransactions.mock.calls;
+
+    it('loads once per period and not again when re-expanded', () => {
+      setupComponent(fixture, { item: mockItem });
+
+      component.toggleDetails();
+      fixture.detectChanges();
+      component.toggleDetails();
+      component.toggleDetails();
+      fixture.detectChanges();
+
+      expect(transactionCalls()).toHaveLength(1);
+      expect(transactionCalls()).toContainEqual([
+        1,
+        '2025-10-01',
+        '2025-10-31',
+        {
+          includeAllTransactions: true,
+        },
+      ]);
+    });
+
+    it('reloads an expanded card when the period changes', () => {
+      mockLunchmoneyService.getCategoryTransactions.mockReturnValueOnce(
+        responseWith(1, 'October')
+      );
+      setupComponent(fixture, { item: mockItem });
+      component.toggleDetails();
+      fixture.detectChanges();
+      expect(component.transactions().map(txn => txn.payee)).toEqual([
+        'October',
+      ]);
+
+      mockLunchmoneyService.getCategoryTransactions.mockReturnValueOnce(
+        responseWith(2, 'September')
+      );
+      fixture.componentRef.setInput('startDate', '2025-09-01');
+      fixture.componentRef.setInput('endDate', '2025-09-30');
+      fixture.detectChanges();
+
+      expect(transactionCalls().at(-1)).toEqual([
+        1,
+        '2025-09-01',
+        '2025-09-30',
+        {
+          includeAllTransactions: true,
+        },
+      ]);
+      expect(component.transactions().map(txn => txn.payee)).toEqual([
+        'September',
+      ]);
+    });
+
+    it('ignores a late response for the previous period', () => {
+      const october = new Subject<ReturnType<typeof response>>();
+      mockLunchmoneyService.getCategoryTransactions.mockReturnValueOnce(
+        october.asObservable()
+      );
+      setupComponent(fixture, { item: mockItem });
+      component.toggleDetails();
+      fixture.detectChanges();
+
+      mockLunchmoneyService.getCategoryTransactions.mockReturnValueOnce(
+        responseWith(2, 'September')
+      );
+      fixture.componentRef.setInput('startDate', '2025-09-01');
+      fixture.detectChanges();
+      october.next(response([buildTransaction({ id: 1, payee: 'October' })]));
+
+      expect(component.transactions().map(txn => txn.payee)).toEqual([
+        'September',
+      ]);
+    });
+
+    it('shows an error and retries', () => {
+      mockLunchmoneyService.getCategoryTransactions.mockReturnValueOnce(
+        throwError(() => new Error('offline'))
+      );
+      setupComponent(fixture, { item: mockItem });
+      component.toggleDetails();
+      fixture.detectChanges();
+
+      expect(component.transactionsLoadError()).toBe(true);
+      expect(component.isLoadingTransactions()).toBe(false);
+      const retry = (
+        fixture.nativeElement as HTMLElement
+      ).querySelector<HTMLButtonElement>('.retry-button');
+      expect(retry).not.toBeNull();
+
+      retry?.click();
+      fixture.detectChanges();
+
+      expect(transactionCalls()).toHaveLength(2);
+      expect(component.transactionsLoadError()).toBe(false);
+      expect(component.showDetails()).toBe(true);
+    });
+
+    it('cancels a pending load when destroyed', () => {
+      const pending = new Subject<ReturnType<typeof response>>();
+      mockLunchmoneyService.getCategoryTransactions.mockReturnValueOnce(
+        pending.asObservable()
+      );
+      setupComponent(fixture, { item: mockItem });
+      component.toggleDetails();
+      fixture.detectChanges();
+
+      fixture.destroy();
+
+      expect(pending.observed).toBe(false);
+    });
+  });
+
+  describe('summary values', () => {
+    it('projects income from what was received plus what is expected', () => {
+      const incomeItem: BudgetProgress = {
+        ...mockItem,
+        isIncome: true,
+        spent: -600,
+        budgetAmount: 1000,
+      };
+      setupComponent(fixture, {
+        item: incomeItem,
+        referenceDate: new Date('2025-10-01T00:00:00.000Z'),
+        recurringExpenses: [
+          buildRecurringInstance(
+            { type: 'suggested', amount: '-200', to_base: -200 },
+            new Date('2025-10-20T00:00:00.000Z')
+          ),
+        ],
+      });
+
+      expect(component.upcomingRecurringTotal()).toBe(200);
+      expect(component.projectedValue()).toBe(80);
+    });
+
+    it('projects expenses and caps the projection at 100%', () => {
+      setupComponent(fixture, {
+        item: { ...mockItem, spent: 950 },
+        referenceDate: new Date('2025-10-01T00:00:00.000Z'),
+        recurringExpenses: [
+          buildRecurringInstance(
+            { type: 'suggested', amount: '100', to_base: 100 },
+            new Date('2025-10-20T00:00:00.000Z')
+          ),
+        ],
+      });
+
+      expect(component.projectedValue()).toBe(100);
+      expect(component.remainingAfterUpcoming()).toBe(-50);
+    });
+
+    it('has no projection or budget-based remaining without a budget', () => {
+      setupComponent(fixture, {
+        item: { ...mockItem, budgetAmount: 0, remaining: -75 },
+      });
+
+      expect(component.projectedValue()).toBe(0);
+      expect(component.remainingAfterUpcoming()).toBe(-75);
+      expect(component.hasBudget()).toBe(false);
+    });
+
+    it.each([
+      ['over', 'error'],
+      ['at-risk', 'warning'],
+      ['on-track', 'success'],
+    ] as const)('uses the %s status colour', (status, colour) => {
+      setupComponent(fixture, { item: { ...mockItem, status } });
+
+      expect(component.statusColor()).toBe(colour);
+    });
+  });
+
+  describe('activity formatting', () => {
+    const entry = (overrides: Partial<TestActivityEntry> = {}) =>
+      ({
+        id: 'x',
+        kind: 'transaction',
+        date: new Date('2025-10-05T00:00:00.000Z'),
+        label: 'Shop',
+        notes: null,
+        amount: 10,
+        currency: 'USD',
+        deepLink: null,
+        originalCurrency: 'USD',
+        originalAmount: null,
+        ...overrides,
+      }) as Parameters<CategoryCardComponent['formatAmount']>[0];
+
+    beforeEach(() => {
+      setupComponent(fixture, { item: mockItem });
+    });
+
+    it('formats missing dates and original amounts', () => {
+      expect(component.formatDate(null)).toBe('—');
+      expect(component.formatOriginalAmount(entry())).toBe('');
+      expect(
+        component.formatOriginalAmount(
+          entry({ originalAmount: -12.5, originalCurrency: 'eur' } as never)
+        )
+      ).toContain('EUR');
+    });
+
+    it('colours amounts by direction and category type', () => {
+      expect(component.getAmountColor(entry({ amount: 10 }))).toBe('error');
+      expect(component.getAmountColor(entry({ amount: -10 }))).toBe('success');
+      expect(component.getAmountColor(entry({ kind: 'upcoming' }))).toBe(
+        'warning'
+      );
+
+      fixture.componentRef.setInput('item', { ...mockItem, isIncome: true });
+      expect(component.getAmountColor(entry({ amount: 10 }))).toBe('success');
+      expect(component.getAmountColor(entry({ amount: -10 }))).toBe('error');
+    });
+
+    it('labels upcoming entries as due once their date has passed', () => {
+      const upcoming = entry({ kind: 'upcoming' });
+      const laterDate = new Date('2025-10-25T00:00:00.000Z');
+
+      expect(component.getUpcomingLabel(upcoming)).toBe('Due');
+      expect(
+        component.getUpcomingLabel(entry({ kind: 'upcoming', date: laterDate }))
+      ).toBe('Upcoming');
+      expect(component.getUpcomingLabel(entry())).toBe('Upcoming');
+      expect(component.shouldShowUpcomingBadge(upcoming)).toBe(true);
+      expect(component.shouldShowUpcomingBadge(entry())).toBe(false);
+    });
+
+    it('sorts entries without a date last', () => {
+      const item: BudgetProgress = {
+        ...mockItem,
+        transactionList: [
+          buildTransaction({ id: 1, date: '' }),
+          buildTransaction({ id: 2, date: '2025-10-03' }),
+          buildTransaction({ id: 3, date: '2025-10-09' }),
+        ],
+      };
+      fixture.componentRef.setInput('item', item);
+
+      expect(component.activityEntries().map(item => item.id)).toEqual([
+        'txn-3',
+        'txn-2',
+        'txn-1',
+      ]);
+      expect(component.activityGroups().at(-1)?.label).toBe('—');
+    });
+  });
+
+  describe('found recurring transactions', () => {
+    it('skips found transactions outside the window or already listed', () => {
+      const item: BudgetProgress = {
+        ...mockItem,
+        transactionList: [buildTransaction({ id: 10, date: '2025-10-05' })],
+      };
+      setupComponent(fixture, {
+        item,
+        recurringExpenses: [
+          buildRecurringInstance({
+            id: 7,
+            found_transactions: [
+              { date: '2025-10-05', transaction_id: 10 },
+              { date: '2025-09-05', transaction_id: 11 },
+              { date: 'bad', transaction_id: 12 },
+              { date: '2025-10-06', transaction_id: 13 },
+            ],
+          }),
+        ],
+      });
+
+      const ids = component.activityEntries().map(entry => entry.id);
+      expect(ids).toContain('found-7-13');
+      expect(ids).not.toContain('found-7-10');
+      expect(ids).not.toContain('found-7-11');
+      expect(ids).not.toContain('found-7-12');
+    });
+
+    it('labels a recurring item without a payee', () => {
+      setupComponent(fixture, {
+        item: mockItem,
+        referenceDate: new Date('2025-10-01T00:00:00.000Z'),
+        recurringExpenses: [
+          buildRecurringInstance(
+            { type: 'suggested', payee: '  ', description: 'Rent &amp; fees' },
+            new Date('2025-10-20T00:00:00.000Z')
+          ),
+        ],
+      });
+
+      const [upcoming] = component.activityEntries();
+      expect(upcoming?.label).toBe('Recurring expense');
+      expect(upcoming?.notes).toBe('Rent & fees');
     });
   });
 });

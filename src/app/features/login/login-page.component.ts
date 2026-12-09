@@ -14,6 +14,7 @@ import { OAuthService } from '../../core/services/oauth.service';
   styleUrls: ['./login-page.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [NgOptimizedImage],
+  host: { '(window:pageshow)': 'onPageShow($event)' },
 })
 export class LoginPageComponent {
   private readonly logger = inject(LoggerService);
@@ -21,6 +22,13 @@ export class LoginPageComponent {
 
   protected readonly isRedirecting = signal(false);
   protected readonly errorMessage = signal('');
+
+  protected onPageShow(event: Event): void {
+    // Going back from Lunch Money restores this page from the bfcache.
+    if (event instanceof PageTransitionEvent && event.persisted) {
+      this.isRedirecting.set(false);
+    }
+  }
 
   protected async onSignIn(): Promise<void> {
     this.errorMessage.set('');

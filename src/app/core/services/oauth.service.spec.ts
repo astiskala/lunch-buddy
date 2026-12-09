@@ -5,6 +5,7 @@ import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
+import { vi } from 'vitest';
 import { OAuthError, OAuthService, createCodeChallenge } from './oauth.service';
 
 const ISSUER = 'https://api-alpha.lunchmoney.dev';
@@ -227,5 +228,215 @@ describe('OAuthService', () => {
     });
     request.flush('');
     await revokePromise;
+  });
+
+  describe('token responses', () => {
+    const refreshWith = async (
+      body: unknown,
+      init?: { status: number; statusText: string }
+    ) => {
+      const refreshPromise = service.refresh('refresh-1');
+      void Promise.allSettled([refreshPromise]);
+      await flushMetadata();
+      httpMock.expectOne(METADATA.token_endpoint).flush(body as object, init);
+      return refreshPromise;
+    };
+
+    it('keeps a token without a lifetime until the API rejects it', async () => {
+      const tokens = await refreshWith({ access_token: 'access-2' });
+
+      expect(tokens).toEqual({
+        accessToken: 'access-2',
+        refreshToken: null,
+        expiresAt: Number.MAX_SAFE_INTEGER,
+      });
+    });
+
+    it('ignores a nonsensical lifetime', async () => {
+      const tokens = await refreshWith({
+        access_token: 'access-2',
+        token_type: 'Bearer',
+        expires_in: -5,
+      });
+
+      expect(tokens.expiresAt).toBe(Number.MAX_SAFE_INTEGER);
+    });
+
+    it.each([
+      [{ token_type: 'Bearer' }],
+      [{ access_token: 'access-2', token_type: 'mac' }],
+    ])('rejects an unusable token response %j', async body => {
+      await expect(refreshWith(body)).rejects.toMatchObject({
+        code: 'invalid_token_response',
+        terminal: true,
+      });
+    });
+
+    it.each([
+      ['invalid_client', true],
+      ['invalid_request', false],
+    ])('treats %s as terminal: %s', async (code, terminal) => {
+      await expect(
+        refreshWith({ error: code }, { status: 400, statusText: 'Bad Request' })
+      ).rejects.toMatchObject({ code, terminal });
+    });
+
+    it('treats a network failure as retryable', async () => {
+      const refreshPromise = service.refresh('refresh-1');
+      void Promise.allSettled([refreshPromise]);
+      await flushMetadata();
+      httpMock
+        .expectOne(METADATA.token_endpoint)
+        .error(new ProgressEvent('error'));
+
+      await expect(refreshPromise).rejects.toMatchObject({
+        code: 'http_0',
+        terminal: false,
+      });
+    });
+
+    it('treats a timeout as a retryable network error', async () => {
+      vi.useFakeTimers();
+      try {
+        const refreshPromise = service.refresh('refresh-1');
+        void Promise.allSettled([refreshPromise]);
+        await vi.advanceTimersByTimeAsync(0);
+        httpMock
+          .expectOne(`${ISSUER}/.well-known/oauth-authorization-server`)
+          .flush(METADATA);
+        await vi.advanceTimersByTimeAsync(0);
+        const request = httpMock.expectOne(METADATA.token_endpoint);
+
+        await vi.advanceTimersByTimeAsync(30_000);
+
+        await expect(refreshPromise).rejects.toMatchObject({
+          code: 'network_error',
+          terminal: false,
+        });
+        expect(request.cancelled).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('callbacks', () => {
+    const stateOf = (url: URL) => url.searchParams.get('state') ?? '';
+    const callbackParameters = (values: Record<string, string>) =>
+      new URLSearchParams(values);
+
+    it('rejects a callback without a code', async () => {
+      const url = await startAuthorization();
+
+      const parameters = callbackParameters({ state: stateOf(url) });
+
+      await expect(
+        service.completeAuthorization(parameters)
+      ).rejects.toMatchObject({ code: 'missing_code' });
+    });
+
+    it('rejects a callback after the sign-in has expired', async () => {
+      const url = await startAuthorization();
+      const pending = JSON.parse(
+        sessionStorage.getItem('lunchbuddy_oauth_pending') ?? '{}'
+      ) as { createdAt: number };
+      pending.createdAt -= 11 * 60 * 1000;
+      sessionStorage.setItem(
+        'lunchbuddy_oauth_pending',
+        JSON.stringify(pending)
+      );
+
+      const parameters = callbackParameters({ code: 'c', state: stateOf(url) });
+
+      await expect(
+        service.completeAuthorization(parameters)
+      ).rejects.toMatchObject({ code: 'invalid_state' });
+    });
+
+    it('rejects a callback with corrupt sign-in state', async () => {
+      sessionStorage.setItem('lunchbuddy_oauth_pending', '{oops');
+
+      await expect(
+        service.completeAuthorization(
+          new URLSearchParams({ code: 'c', state: 's' })
+        )
+      ).rejects.toMatchObject({ code: 'invalid_state' });
+      expect(sessionStorage.getItem('lunchbuddy_oauth_pending')).toBeNull();
+    });
+
+    it('accepts a callback that names the expected issuer', async () => {
+      const url = await startAuthorization();
+      const tokensPromise = service.completeAuthorization(
+        new URLSearchParams({ code: 'c', state: stateOf(url), iss: ISSUER })
+      );
+      await flushMicrotasks();
+
+      httpMock
+        .expectOne(METADATA.token_endpoint)
+        .flush({ access_token: 'access-1', token_type: 'bearer' });
+
+      const tokens = await tokensPromise;
+      expect(tokens.accessToken).toBe('access-1');
+    });
+  });
+
+  describe('server metadata', () => {
+    it('exposes the client ID and token endpoint', async () => {
+      expect(service.clientId()).toBe(CLIENT_ID);
+
+      const endpoint = service.tokenEndpoint();
+      await flushMetadata();
+
+      expect(await endpoint).toBe(METADATA.token_endpoint);
+    });
+
+    it('rejects metadata for another issuer and fetches it again later', async () => {
+      const endpoint = service.tokenEndpoint();
+      await flushMicrotasks();
+      httpMock
+        .expectOne(`${ISSUER}/.well-known/oauth-authorization-server`)
+        .flush({ ...METADATA, issuer: 'https://evil.example' });
+
+      expect(await endpoint).toBeUndefined();
+
+      const retry = service.tokenEndpoint();
+      await flushMetadata();
+      expect(await retry).toBe(METADATA.token_endpoint);
+    });
+
+    it('revokes at the default endpoint when none is advertised', async () => {
+      const revokePromise = service.revoke('access-1', 'access_token');
+      await flushMicrotasks();
+      httpMock
+        .expectOne(`${ISSUER}/.well-known/oauth-authorization-server`)
+        .flush({ ...METADATA, revocation_endpoint: undefined });
+      await flushMicrotasks();
+
+      const request = httpMock.expectOne(`${ISSUER}/oauth/revoke`);
+      expect(request.request.method).toBe('POST');
+      request.flush('');
+      await revokePromise;
+    });
+  });
+
+  it('sends the browser to the authorization endpoint', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', {
+      origin: 'https://app.example',
+      assign,
+    });
+    try {
+      const started = service.startAuthorization();
+      await flushMetadata();
+      await started;
+
+      const url = new URL(assign.mock.calls[0]?.[0] as string);
+      expect(url.origin + url.pathname).toBe(METADATA.authorization_endpoint);
+      expect(url.searchParams.get('redirect_uri')).toBe(
+        'https://app.example/auth/callback'
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -4,6 +4,7 @@ import {
   signal,
   computed,
   inject,
+  linkedSignal,
   LOCALE_ID,
 } from '@angular/core';
 import { NgOptimizedImage } from '@angular/common';
@@ -169,17 +170,22 @@ export class DashboardPageComponent {
       : `No hidden ${this.hiddenLabel()}.`;
   });
 
-  protected readonly hasLoadedOnce = computed(() => {
-    const lastRefresh = this.lastRefresh();
-    const expensesLength = this.expenses().length;
-    const incomesLength = this.incomes().length;
-    const isLoading = this.isLoading();
-    // Consider the view loaded when fetching is complete and we have either:
-    // a refresh timestamp or any loaded category data.
-    return (
-      !isLoading &&
-      (lastRefresh !== null || expensesLength > 0 || incomesLength > 0)
-    );
+  // Whether the current load has finished with data or a refresh timestamp.
+  private readonly hasLoadedData = computed(
+    () =>
+      !this.isLoading() &&
+      (this.lastRefresh() !== null ||
+        this.expenses().length > 0 ||
+        this.incomes().length > 0)
+  );
+
+  // Stays true once data has loaded, so later refreshes keep the dashboard
+  // on screen (with a spinning refresh icon) instead of the first-load
+  // skeleton.
+  protected readonly hasLoadedOnce = linkedSignal<boolean, boolean>({
+    source: this.hasLoadedData,
+    computation: (hasLoaded, previous) =>
+      hasLoaded || (previous?.value ?? false),
   });
 
   protected readonly showInitialLoading = computed(

@@ -102,21 +102,67 @@ const getCadenceDuration = (
     return getWeekDuration(normalized, magnitude, hasNumber);
   }
 
-  if (normalized.includes('day')) {
+  if (normalized.includes('day') || normalized.includes('daily')) {
     return getDayDuration(normalized, magnitude, hasNumber);
   }
 
   return null;
 };
 
-const addDuration = (date: Date, duration: Duration): Date => {
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const durationInMonths = (duration: Duration): number =>
+  (duration.years ?? 0) * 12 + (duration.months ?? 0);
+
+const durationInDays = (duration: Duration): number =>
+  (duration.weeks ?? 0) * 7 + (duration.days ?? 0);
+
+/**
+ * Adds `times` steps of `duration` to `date`. Months are clamped to their last
+ * day, so a 31st anchor lands on Feb 28 rather than in March, and stepping
+ * from the anchor each time avoids drifting to earlier days.
+ */
+const addDuration = (date: Date, duration: Duration, times = 1): Date => {
   const result = new Date(date);
-  if (duration.years) result.setFullYear(result.getFullYear() + duration.years);
-  if (duration.months) result.setMonth(result.getMonth() + duration.months);
-  if (duration.weeks) result.setDate(result.getDate() + duration.weeks * 7);
-  if (duration.days) result.setDate(result.getDate() + duration.days);
+  const months = durationInMonths(duration) * times;
+  if (months) {
+    const day = result.getDate();
+    result.setDate(1);
+    result.setMonth(result.getMonth() + months);
+    result.setDate(Math.min(day, lastDayOfMonth(result).getDate()));
+  }
+  const days = durationInDays(duration) * times;
+  if (days) {
+    result.setDate(result.getDate() + days);
+  }
   return result;
 };
+
+/**
+ * How many whole steps fit between `from` and `target`, so projection can
+ * start near the target instead of stepping from a years-old anchor.
+ */
+const stepsBetween = (from: Date, target: Date, duration: Duration): number => {
+  const months = durationInMonths(duration);
+  if (months > 0) {
+    const elapsed =
+      (target.getFullYear() - from.getFullYear()) * 12 +
+      target.getMonth() -
+      from.getMonth();
+    return Math.max(0, Math.floor(elapsed / months) - 1);
+  }
+  const days = durationInDays(duration);
+  if (days > 0) {
+    const elapsed = Math.round(
+      (startOfDay(target).getTime() - startOfDay(from).getTime()) / DAY_MS
+    );
+    return Math.max(0, Math.floor(elapsed / days) - 1);
+  }
+  return 0;
+};
+
+// Steps to take past the estimate before giving up.
+const MAX_EXTRA_STEPS = 60;
 
 const isWithinInterval = (
   date: Date,
@@ -153,13 +199,13 @@ const projectForwardWithCadence = (
   windowStart?: Date,
   windowEnd?: Date
 ): Date | null => {
-  let projected = candidate;
-  let iterations = 0;
-  const MAX_ITERATIONS = 60;
+  let steps = stepsBetween(candidate, targetDate, cadenceDuration);
+  const maxSteps = steps + MAX_EXTRA_STEPS;
+  let projected = addDuration(candidate, cadenceDuration, steps);
 
-  while (isBefore(projected, targetDate) && iterations < MAX_ITERATIONS) {
-    projected = addDuration(projected, cadenceDuration);
-    iterations += 1;
+  while (isBefore(projected, targetDate) && steps < maxSteps) {
+    steps += 1;
+    projected = addDuration(candidate, cadenceDuration, steps);
   }
 
   if (
@@ -200,7 +246,12 @@ const adjustCandidateToWindow = (
     }
   }
 
-  if (!clampToWindow(adjustedCandidate, windowStart, windowEnd)) {
+  // Without a known cadence, assume it recurs monthly on the same day. With
+  // one, a projection outside the window means no occurrence falls in it.
+  if (
+    !cadenceDuration &&
+    !clampToWindow(adjustedCandidate, windowStart, windowEnd)
+  ) {
     const aligned = alignToWindowMonth(candidate, windowStart);
     if (clampToWindow(aligned, windowStart, windowEnd)) {
       adjustedCandidate = aligned;
@@ -229,15 +280,14 @@ const adjustCandidateToReference = (
   }
 
   let projected = candidate;
-  let iterations = 0;
-  const MAX_ITERATIONS = 60;
+  let steps = 0;
 
   while (
     isBefore(startOfDay(projected), reference) &&
-    iterations < MAX_ITERATIONS
+    steps < MAX_EXTRA_STEPS
   ) {
-    const nextProjection = addDuration(projected, cadenceDuration);
-    iterations += 1;
+    steps += 1;
+    const nextProjection = addDuration(candidate, cadenceDuration, steps);
 
     if (windowStart && windowEnd && isAfter(nextProjection, windowEnd)) {
       break;
@@ -379,8 +429,6 @@ export const isRecurringInstancePending = (
   }
   return true;
 };
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface FoundTransactionOptions {
   toleranceDays?: number;

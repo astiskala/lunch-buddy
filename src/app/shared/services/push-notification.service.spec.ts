@@ -309,4 +309,75 @@ describe('default notification channel', () => {
       options: { body: 'fallback' },
     });
   });
+
+  describe('without the Notification API', () => {
+    beforeEach(() => {
+      Reflect.deleteProperty(globalThis, 'Notification');
+    });
+
+    it('reports no support and denied permission', async () => {
+      expect(channel.isSupported()).toBe(false);
+      expect(channel.getPermission()).toBe('denied');
+      expect(await channel.requestPermission()).toBe('denied');
+    });
+
+    it('shows nothing when there is no service worker either', async () => {
+      Reflect.deleteProperty(navigator, 'serviceWorker');
+
+      await expect(
+        channel.showNotification('Nope', {})
+      ).resolves.toBeUndefined();
+    });
+  });
+});
+
+describe('PushNotificationService private mode detection', () => {
+  let service: PushNotificationService;
+  let storageDescriptor: PropertyDescriptor | undefined;
+
+  const setStorage = (value: unknown) => {
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value,
+    });
+  };
+
+  beforeEach(() => {
+    storageDescriptor = Object.getOwnPropertyDescriptor(navigator, 'storage');
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection(), PushNotificationService],
+    });
+    service = TestBed.inject(PushNotificationService);
+  });
+
+  afterEach(() => {
+    if (storageDescriptor) {
+      Object.defineProperty(navigator, 'storage', storageDescriptor);
+    } else {
+      Reflect.deleteProperty(navigator, 'storage');
+    }
+    TestBed.resetTestingModule();
+  });
+
+  it.each([
+    [100 * 1024 * 1024, true],
+    [4 * 1024 * 1024 * 1024, false],
+    [0, false],
+    [undefined, false],
+  ])('treats a quota of %s as private: %s', async (quota, expected) => {
+    setStorage({ estimate: () => Promise.resolve({ quota }) });
+
+    expect(await service.isPrivateMode()).toBe(expected);
+  });
+
+  it('is not private mode when storage estimates are unavailable', async () => {
+    setStorage(undefined);
+    expect(await service.isPrivateMode()).toBe(false);
+
+    setStorage({});
+    expect(await service.isPrivateMode()).toBe(false);
+
+    setStorage({ estimate: () => Promise.reject(new Error('denied')) });
+    expect(await service.isPrivateMode()).toBe(false);
+  });
 });

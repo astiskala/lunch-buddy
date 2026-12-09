@@ -78,6 +78,7 @@ describe('BackgroundSyncService', () => {
       'getApiKeySignal',
       'getConnectionIdSignal',
       'getApiBase',
+      'getAuthMethod',
     ]);
     authServiceSpy.getApiKey.mockImplementation(() => apiKeySignal());
     authServiceSpy.getApiKeySignal.mockReturnValue(apiKeySignal.asReadonly());
@@ -85,6 +86,7 @@ describe('BackgroundSyncService', () => {
       computed(() => apiKeySignal())
     );
     authServiceSpy.getApiBase.mockReturnValue(environment.lunchmoneyApiBase);
+    authServiceSpy.getAuthMethod.mockReturnValue('api-key');
 
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
@@ -280,12 +282,14 @@ describe('BackgroundSyncService', () => {
       const payload = lastMessage as {
         type: string;
         payload: {
+          authMethod: string | null;
           apiKey: string | null;
           preferences: { notificationsEnabled: boolean };
         };
       };
 
       expect(payload.type).toBe('LUNCHBUDDY_CONFIG_UPDATE');
+      expect(payload.payload.authMethod).toBe('api-key');
       expect(payload.payload.apiKey).toBe('test-api-key');
       expect(payload.payload.preferences.notificationsEnabled).toBe(true);
 
@@ -294,6 +298,22 @@ describe('BackgroundSyncService', () => {
       expect(periodic.register).toHaveBeenCalledWith(
         'lunchbuddy-daily-budget-sync',
         { minInterval: 86_400_000 }
+      );
+    });
+
+    it('tells the worker to refresh tokens itself for OAuth', async () => {
+      const fixture = createRegistration({ periodicSync: {} });
+      mockGetRegistration(privateApi, fixture);
+      authServiceSpy.getAuthMethod.mockReturnValue('oauth');
+
+      await privateApi.updateApiCredentials('oauth-access-token');
+
+      expect(fixture.workerPostMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          payload: expect.objectContaining({
+            authMethod: 'oauth',
+          }) as unknown,
+        })
       );
     });
 
@@ -435,6 +455,103 @@ describe('BackgroundSyncService', () => {
           Reflect.deleteProperty(navigator, 'serviceWorker');
         }
       }
+    });
+
+    describe('without a usable worker or sync API', () => {
+      const withServiceWorker = async (
+        value: unknown,
+        run: () => Promise<void>
+      ) => {
+        const descriptor = Object.getOwnPropertyDescriptor(
+          navigator,
+          'serviceWorker'
+        );
+        Object.defineProperty(navigator, 'serviceWorker', {
+          configurable: true,
+          value,
+        });
+        try {
+          await run();
+        } finally {
+          if (descriptor) {
+            Object.defineProperty(navigator, 'serviceWorker', descriptor);
+          } else {
+            Reflect.deleteProperty(navigator, 'serviceWorker');
+          }
+        }
+      };
+
+      it('skips posting when the registration has no worker', async () => {
+        const registration = {} as ServiceWorkerRegistration;
+        vi.spyOn(privateApi, 'getRegistration').mockResolvedValue(registration);
+
+        await expect(
+          updateBudgetPreferences(service, {})
+        ).resolves.toBeUndefined();
+      });
+
+      it('does nothing when neither periodic nor one-off sync exist', async () => {
+        const fixture = createRegistration();
+        mockGetRegistration(privateApi, fixture);
+
+        await privateApi.updateApiCredentials('key');
+        await updateBudgetPreferences(service, {});
+
+        expect(fixture.workerPostMessage).toHaveBeenCalled();
+        expect(loggerSpy.warn.mock.calls).toEqual([]);
+      });
+
+      it('skips unregistering when periodic sync is unsupported', async () => {
+        const fixture = createRegistration({ sync: {} });
+        mockGetRegistration(privateApi, fixture);
+
+        await updateBudgetPreferences(service, { notificationsEnabled: false });
+
+        expect(expectSyncManager(fixture).register).not.toHaveBeenCalled();
+      });
+
+      it('uses an existing registration and caches it', async () => {
+        const registration = { scope: '/' } as ServiceWorkerRegistration;
+        const getRegistration = vi.fn().mockResolvedValue(registration);
+
+        await withServiceWorker({ getRegistration }, async () => {
+          expect(await privateApi.getRegistration()).toBe(registration);
+          expect(await privateApi.getRegistration()).toBe(registration);
+        });
+
+        expect(getRegistration).toHaveBeenCalledTimes(1);
+      });
+
+      it('retries later when no registration can be found', async () => {
+        const getRegistration = vi
+          .fn()
+          .mockRejectedValueOnce(new Error('denied'))
+          .mockResolvedValue({ scope: '/' });
+
+        await withServiceWorker(
+          { getRegistration, ready: Promise.reject(new Error('no worker')) },
+          async () => {
+            expect(await privateApi.getRegistration()).toBeNull();
+            expect(await privateApi.getRegistration()).toEqual({ scope: '/' });
+          }
+        );
+      });
+
+      it('returns null when service workers are unsupported', async () => {
+        const descriptor = Object.getOwnPropertyDescriptor(
+          navigator,
+          'serviceWorker'
+        );
+        Reflect.deleteProperty(navigator, 'serviceWorker');
+        try {
+          expect('serviceWorker' in navigator).toBe(false);
+          expect(await privateApi.getRegistration()).toBeNull();
+        } finally {
+          if (descriptor) {
+            Object.defineProperty(navigator, 'serviceWorker', descriptor);
+          }
+        }
+      });
     });
   });
 });

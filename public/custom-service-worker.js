@@ -6,6 +6,12 @@ const DB_VERSION = 1;
 const CONFIG_STORE = 'config';
 const STATE_STORE = 'state';
 const CONFIG_KEY = 'config';
+// OAuth tokens shared with the page (see credential-store.service.ts). Both
+// sides rotate the refresh token only while holding OAUTH_REFRESH_LOCK.
+const OAUTH_KEY = 'oauth';
+const OAUTH_REFRESH_LOCK = 'lunchbuddy_oauth_refresh';
+const ACCESS_TOKEN_EXPIRY_SKEW_MS = 60 * 1000;
+const OAUTH_REQUEST_TIMEOUT_MS = 30 * 1000;
 const STATE_KEY = 'state';
 const DEFAULT_API_BASE = 'https://api.lunchmoney.dev/v2';
 const API_CACHE_NAME = 'lunchbuddy-api-cache-v3';
@@ -50,6 +56,7 @@ const CACHE_FALLBACK_DELAY_MS = 500;
 const MAX_CACHE_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 const defaultConfig = () => ({
+  authMethod: null,
   apiKey: null,
   connectionId: null,
   apiBaseUrl: DEFAULT_API_BASE,
@@ -693,15 +700,36 @@ async function handleBudgetSync(trigger) {
 
     const budgetsUrl = buildBudgetsUrl(config.apiBaseUrl, startIso, endIso);
     const categoriesUrl = buildCategoriesUrl(config.apiBaseUrl);
-    const headers = {
-      Authorization: `Bearer ${config.apiKey}`,
-      Accept: 'application/json',
+    const isOAuth = config.authMethod === 'oauth';
+    // OAuth access tokens are short-lived, so the copy in config is stale.
+    const token = isOAuth ? await getOAuthAccessToken() : config.apiKey;
+    if (!token) {
+      return;
+    }
+
+    const fetchBudgetData = bearer => {
+      const headers = {
+        Authorization: `Bearer ${bearer}`,
+        Accept: 'application/json',
+      };
+      return Promise.all([
+        fetch(budgetsUrl, { headers }),
+        fetch(categoriesUrl, { headers }),
+      ]);
     };
 
-    const [summaryResponse, categoriesResponse] = await Promise.all([
-      fetch(budgetsUrl, { headers }),
-      fetch(categoriesUrl, { headers }),
-    ]);
+    let [summaryResponse, categoriesResponse] = await fetchBudgetData(token);
+    if (
+      isOAuth &&
+      (isUnauthorizedResponse(summaryResponse) ||
+        isUnauthorizedResponse(categoriesResponse))
+    ) {
+      const retryToken = await getOAuthAccessToken(token);
+      if (retryToken) {
+        [summaryResponse, categoriesResponse] =
+          await fetchBudgetData(retryToken);
+      }
+    }
 
     if (!summaryResponse.ok || !categoriesResponse.ok) {
       await storeState({
@@ -783,6 +811,122 @@ async function handleBudgetSync(trigger) {
     });
   } catch (error) {
     console.error('LunchBuddy Service Worker: background sync failed', error);
+  }
+}
+
+const idbOAuthStore = {
+  async load() {
+    const db = await openDb();
+    if (!db) {
+      return null;
+    }
+    const value = await getValue(db, CONFIG_STORE, OAUTH_KEY);
+    db.close();
+    return value ?? null;
+  },
+  async save(record) {
+    const db = await openDb();
+    if (!db) {
+      return;
+    }
+    await putValue(db, CONFIG_STORE, OAUTH_KEY, record);
+    db.close();
+  },
+};
+
+function withOAuthLock(task) {
+  const locks = globalThis.navigator?.locks;
+  return locks ? locks.request(OAUTH_REFRESH_LOCK, task) : task();
+}
+
+function isTokenFresh(record, now = Date.now()) {
+  return record.expiresAt - ACCESS_TOKEN_EXPIRY_SKEW_MS > now;
+}
+
+/**
+ * Returns an OAuth access token for background requests, refreshing it when
+ * it has expired or the API rejected `rejectedToken`. Returns null when it
+ * cannot be renewed; the page handles a revoked grant on its next refresh.
+ */
+async function getOAuthAccessToken(
+  rejectedToken = null,
+  store = idbOAuthStore
+) {
+  return withOAuthLock(async () => {
+    const record = await store.load();
+    if (!record || typeof record.accessToken !== 'string') {
+      return null;
+    }
+    if (record.accessToken !== rejectedToken && isTokenFresh(record)) {
+      return record.accessToken;
+    }
+    if (!record.refreshToken || !record.tokenEndpoint || !record.clientId) {
+      return null;
+    }
+
+    const tokens = await requestTokenRefresh(record);
+    if (!tokens) {
+      return null;
+    }
+
+    // The old refresh token is now spent, so save before releasing the lock.
+    const next = {
+      ...record,
+      ...tokens,
+      refreshToken: tokens.refreshToken ?? record.refreshToken,
+      updatedAt: Date.now(),
+    };
+    await store.save(next);
+    return next.accessToken;
+  });
+}
+
+async function requestTokenRefresh(record) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(
+    () => controller.abort(),
+    OAUTH_REQUEST_TIMEOUT_MS
+  );
+  try {
+    const response = await fetch(record.tokenEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: record.refreshToken,
+        client_id: record.clientId,
+      }).toString(),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      console.warn(
+        'LunchBuddy Service Worker: OAuth refresh failed',
+        response.status
+      );
+      return null;
+    }
+
+    const body = await response.json();
+    const tokenType = (body?.token_type ?? 'bearer').toLowerCase();
+    if (typeof body?.access_token !== 'string' || tokenType !== 'bearer') {
+      return null;
+    }
+
+    const expiresIn = Number(body.expires_in);
+    return {
+      accessToken: body.access_token,
+      refreshToken:
+        typeof body.refresh_token === 'string' ? body.refresh_token : null,
+      expiresAt:
+        Number.isFinite(expiresIn) && expiresIn > 0
+          ? Date.now() + expiresIn * 1000
+          : Number.MAX_SAFE_INTEGER,
+    };
+  } catch (error) {
+    console.warn('LunchBuddy Service Worker: OAuth refresh failed', error);
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -1331,6 +1475,7 @@ globalThis.__LB_SW_API__ = {
   enrichAlerts,
   filterAlerts,
   buildSignature,
+  getOAuthAccessToken,
   apiCacheName: API_CACHE_NAME,
   shellCacheName: SHELL_CACHE_NAME,
   appShellUrl: APP_SHELL_URL,

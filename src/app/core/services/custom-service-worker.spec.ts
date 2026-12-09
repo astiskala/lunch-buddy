@@ -87,6 +87,22 @@ describe('custom service worker API handler', () => {
   ) => { title: string; body: string };
   type AppShellRequestMatcher = (request: Request, url: URL) => boolean;
   type ApiRequestMatcher = (url: URL) => boolean;
+  interface OAuthRecord {
+    accessToken: string;
+    refreshToken: string | null;
+    expiresAt: number;
+    updatedAt: number;
+    tokenEndpoint?: string;
+    clientId: string;
+  }
+  interface OAuthRecordStore {
+    load(): Promise<OAuthRecord | null>;
+    save(record: OAuthRecord): Promise<void>;
+  }
+  type OAuthTokenGetter = (
+    rejectedToken: string | null,
+    store: OAuthRecordStore
+  ) => Promise<string | null>;
   let originalImportScripts: unknown;
   let originalFetch: unknown;
   let originalClients: unknown;
@@ -102,6 +118,7 @@ describe('custom service worker API handler', () => {
   let filterAlerts: AlertFilter | undefined;
   let enrichAlerts: AlertEnricher | undefined;
   let buildSignature: SignatureBuilder | undefined;
+  let getOAuthAccessToken: OAuthTokenGetter | undefined;
 
   const resolveApiTestContext = (): ApiTestContext | undefined => {
     return typeof caches === 'undefined' || !apiHandler || !apiCacheName
@@ -167,6 +184,7 @@ describe('custom service worker API handler', () => {
           enrichAlerts: AlertEnricher;
           filterAlerts: AlertFilter;
           buildSignature: SignatureBuilder;
+          getOAuthAccessToken: OAuthTokenGetter;
           apiCacheName: string;
           shellCacheName: string;
           appShellUrl: string;
@@ -187,6 +205,7 @@ describe('custom service worker API handler', () => {
     enrichAlerts = api?.enrichAlerts;
     filterAlerts = api?.filterAlerts;
     buildSignature = api?.buildSignature;
+    getOAuthAccessToken = api?.getOAuthAccessToken;
   });
 
   beforeEach(async () => {
@@ -882,5 +901,118 @@ describe('custom service worker API handler', () => {
     expect(line).toContain('40');
     expect(line).toContain('over');
     expect(line).not.toContain('$40');
+  });
+
+  describe('OAuth token refresh for background sync', () => {
+    const TOKEN_ENDPOINT = 'https://api-alpha.lunchmoney.dev/oauth/token';
+
+    const createStore = (record: OAuthRecord | null) => {
+      const store = {
+        record,
+        load: vi.fn(() => Promise.resolve(store.record)),
+        save: vi.fn((next: OAuthRecord) => {
+          store.record = next;
+          return Promise.resolve();
+        }),
+      };
+      return store;
+    };
+
+    const oauthRecord = (
+      overrides: Partial<OAuthRecord> = {}
+    ): OAuthRecord => ({
+      accessToken: 'access-1',
+      refreshToken: 'refresh-1',
+      expiresAt: Date.now() + 60 * 60 * 1000,
+      updatedAt: 1,
+      tokenEndpoint: TOKEN_ENDPOINT,
+      clientId: 'client-1',
+      ...overrides,
+    });
+
+    it('uses a fresh token without refreshing', async ({ skip }) => {
+      const getToken = requireTestHandler(getOAuthAccessToken, skip);
+      const store = createStore(oauthRecord());
+      const fetchSpy = vi.fn();
+      (globalThis as { fetch?: unknown }).fetch = fetchSpy;
+
+      expect(await getToken(null, store)).toBe('access-1');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('refreshes an expired token and saves the rotated refresh token', async ({
+      skip,
+    }) => {
+      const getToken = requireTestHandler(getOAuthAccessToken, skip);
+      const store = createStore(oauthRecord({ expiresAt: Date.now() - 1000 }));
+      const fetchSpy = vi.fn(() =>
+        Promise.resolve(
+          Response.json({
+            access_token: 'access-2',
+            refresh_token: 'refresh-2',
+            token_type: 'Bearer',
+            expires_in: 3600,
+          })
+        )
+      );
+      (globalThis as { fetch?: unknown }).fetch = fetchSpy;
+
+      expect(await getToken(null, store)).toBe('access-2');
+
+      const [url, init] = fetchSpy.mock.calls[0] as unknown as [
+        string,
+        RequestInit,
+      ];
+      expect(url).toBe(TOKEN_ENDPOINT);
+      const body = new URLSearchParams(init.body as string);
+      expect(Object.fromEntries(body)).toEqual({
+        grant_type: 'refresh_token',
+        refresh_token: 'refresh-1',
+        client_id: 'client-1',
+      });
+      expect(store.record).toMatchObject({
+        accessToken: 'access-2',
+        refreshToken: 'refresh-2',
+      });
+      expect(store.record?.updatedAt).toBeGreaterThan(1);
+    });
+
+    it('refreshes when the API rejected the current token', async ({
+      skip,
+    }) => {
+      const getToken = requireTestHandler(getOAuthAccessToken, skip);
+      const store = createStore(oauthRecord());
+      (globalThis as { fetch?: unknown }).fetch = () =>
+        Promise.resolve(Response.json({ access_token: 'access-2' }));
+
+      expect(await getToken('access-1', store)).toBe('access-2');
+      expect(store.record?.refreshToken).toBe('refresh-1');
+    });
+
+    it('keeps the stored grant when the refresh fails', async ({ skip }) => {
+      const getToken = requireTestHandler(getOAuthAccessToken, skip);
+      const original = oauthRecord({ expiresAt: Date.now() - 1000 });
+      const store = createStore(original);
+      (globalThis as { fetch?: unknown }).fetch = () =>
+        Promise.resolve(
+          Response.json({ error: 'invalid_grant' }, { status: 400 })
+        );
+
+      expect(await getToken(null, store)).toBeNull();
+      expect(store.save).not.toHaveBeenCalled();
+      expect(store.record).toBe(original);
+    });
+
+    it('returns null without a token endpoint to refresh against', async ({
+      skip,
+    }) => {
+      const getToken = requireTestHandler(getOAuthAccessToken, skip);
+      const store = createStore(
+        oauthRecord({ expiresAt: Date.now() - 1000, tokenEndpoint: undefined })
+      );
+
+      expect(await getToken(null, store)).toBeNull();
+      expect(await getToken(null, createStore(null))).toBeNull();
+    });
   });
 });

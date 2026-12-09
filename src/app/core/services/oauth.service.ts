@@ -4,7 +4,7 @@
  */
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import {
   LunchMoneyOAuthConfig,
   resolveLunchMoneyOAuthConfig,
@@ -14,6 +14,8 @@ export const OAUTH_CALLBACK_PATH = '/auth/callback';
 
 const PENDING_AUTHORIZATION_KEY = 'lunchbuddy_oauth_pending';
 const PENDING_AUTHORIZATION_MAX_AGE_MS = 10 * 60 * 1000;
+// A stalled refresh holds the cross-tab lock and blocks every API request.
+const OAUTH_REQUEST_TIMEOUT_MS = 30 * 1000;
 
 interface AuthorizationServerMetadata {
   issuer: string;
@@ -31,8 +33,9 @@ interface PendingAuthorization {
 
 interface TokenResponse {
   access_token: string;
-  token_type: string;
-  expires_in: number;
+  token_type?: string;
+  // Recommended, not required, by RFC 6749.
+  expires_in?: number;
   scope?: string;
   refresh_token?: string;
 }
@@ -93,6 +96,22 @@ export class OAuthService {
    */
   apiBase(): string {
     return this.config.apiBase;
+  }
+
+  clientId(): string {
+    return this.config.clientId;
+  }
+
+  /**
+   * The token endpoint, or undefined when the server metadata cannot be loaded.
+   */
+  async tokenEndpoint(): Promise<string | undefined> {
+    try {
+      const metadata = await this.loadMetadata();
+      return metadata.token_endpoint;
+    } catch {
+      return undefined;
+    }
   }
 
   redirectUri(): string {
@@ -199,18 +218,20 @@ export class OAuthService {
       metadata.revocation_endpoint ?? `${this.config.issuer}/oauth/revoke`;
 
     await firstValueFrom(
-      this.http.post(
-        endpoint,
-        new URLSearchParams({
-          client_id: this.config.clientId,
-          token,
-          token_type_hint: tokenTypeHint,
-        }).toString(),
-        {
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          responseType: 'text',
-        }
-      )
+      this.http
+        .post(
+          endpoint,
+          new URLSearchParams({
+            client_id: this.config.clientId,
+            token,
+            token_type_hint: tokenTypeHint,
+          }).toString(),
+          {
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            responseType: 'text',
+          }
+        )
+        .pipe(timeout(OAUTH_REQUEST_TIMEOUT_MS))
     );
   }
 
@@ -221,13 +242,11 @@ export class OAuthService {
     let response: TokenResponse;
     try {
       response = await firstValueFrom(
-        this.http.post<TokenResponse>(
-          endpoint,
-          new URLSearchParams(body).toString(),
-          {
+        this.http
+          .post<TokenResponse>(endpoint, new URLSearchParams(body).toString(), {
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          }
-        )
+          })
+          .pipe(timeout(OAUTH_REQUEST_TIMEOUT_MS))
       );
     } catch (error: unknown) {
       throw this.toOAuthError(error);
@@ -235,17 +254,23 @@ export class OAuthService {
 
     if (
       !response.access_token ||
-      response.token_type.toLowerCase() !== 'bearer'
+      (response.token_type ?? 'bearer').toLowerCase() !== 'bearer'
     ) {
       throw new OAuthError('invalid_token_response', true);
     }
 
+    // NaN would be stored as null and make the connection unreadable, so a
+    // token without a lifetime is kept until the API rejects it.
+    const expiresIn = Number(response.expires_in);
     return {
       accessToken: response.access_token,
       // Null, unlike undefined, survives the JSON round trip into storage.
       // eslint-disable-next-line unicorn/no-null
       refreshToken: response.refresh_token ?? null,
-      expiresAt: Date.now() + response.expires_in * 1000,
+      expiresAt:
+        Number.isFinite(expiresIn) && expiresIn > 0
+          ? Date.now() + expiresIn * 1000
+          : Number.MAX_SAFE_INTEGER,
     };
   }
 
@@ -288,9 +313,11 @@ export class OAuthService {
   private async fetchMetadata(): Promise<AuthorizationServerMetadata> {
     try {
       const metadata = await firstValueFrom(
-        this.http.get<AuthorizationServerMetadata>(
-          `${this.config.issuer}/.well-known/oauth-authorization-server`
-        )
+        this.http
+          .get<AuthorizationServerMetadata>(
+            `${this.config.issuer}/.well-known/oauth-authorization-server`
+          )
+          .pipe(timeout(OAUTH_REQUEST_TIMEOUT_MS))
       );
       if (metadata.issuer !== this.config.issuer) {
         throw new OAuthError('invalid_issuer', true);

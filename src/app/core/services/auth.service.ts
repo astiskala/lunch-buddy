@@ -13,9 +13,13 @@ import { SiteDataService } from './site-data.service';
 import { resolveLunchMoneyApiKey } from '../../../environments/resolve-api-key';
 import { resolveLunchMoneyApiBase } from '../../../environments/resolve-api-base';
 import { OAuthError, OAuthService, OAuthTokens } from './oauth.service';
+import { CredentialStore, StoredOAuthRecord } from './credential-store.service';
 
-const API_KEY_STORAGE_KEY = 'lunchbuddy_api_key';
-const OAUTH_STORAGE_KEY = 'lunchbuddy_oauth';
+// Where earlier versions kept credentials, before they moved to IndexedDB.
+const LEGACY_API_KEY_STORAGE_KEY = 'lunchbuddy_api_key';
+// Pre-release OAuth builds also copied these tokens to IndexedDB.
+const LEGACY_OAUTH_STORAGE_KEY = 'lunchbuddy_oauth';
+// Shared with the service worker, which also refreshes tokens.
 const OAUTH_REFRESH_LOCK = 'lunchbuddy_oauth_refresh';
 // Refresh slightly early so requests in flight do not race expiry.
 const ACCESS_TOKEN_EXPIRY_SKEW_MS = 60 * 1000;
@@ -31,6 +35,8 @@ export type AuthMethod = 'api-key' | 'oauth';
 export interface StoredOAuthConnection extends OAuthTokens {
   userId: number | null;
   accountId: number | null;
+  // When these tokens were issued.
+  updatedAt: number;
 }
 
 @Injectable({
@@ -41,6 +47,7 @@ export class AuthService {
   private readonly logger = inject(LoggerService);
   private readonly siteDataService = inject(SiteDataService);
   private readonly oauthService = inject(OAuthService);
+  private readonly store = inject(CredentialStore);
   private readonly apiBase = resolveLunchMoneyApiBase();
   // The bearer credential: an API key or the current OAuth access token.
   private readonly apiKey = signal<string | null>(null);
@@ -56,12 +63,15 @@ export class AuthService {
   });
   private oauthConnection: StoredOAuthConnection | null = null;
   private inFlightRefresh: Promise<string | null> | null = null;
+  // Serializes writes to the store so they land in order.
+  private writes: Promise<boolean> = Promise.resolve(true);
+  // False after a write fails, until one succeeds: the stored copy may then
+  // be older than this tab's.
+  private storeIsCurrent = true;
+  // Settles once the stored credentials have been loaded.
+  private loading: Promise<void> | undefined;
 
   public readonly apiKey$ = toObservable(this.apiKey);
-
-  constructor() {
-    this.initialize();
-  }
 
   /**
    * Returns the stored API key, or null when connected with OAuth.
@@ -92,62 +102,86 @@ export class AuthService {
     return this.connectionId;
   }
 
-  setApiKey(key: string): void {
-    this.clearOAuthConnection();
-    this.storeApiKey(key);
-    this.apiKey.set(key);
-    this.authMethod.set('api-key');
-  }
-
   /**
-   * Stores tokens from a completed authorization code exchange.
+   * Stores tokens from a completed authorization code exchange, replacing any
+   * API key. Resolves once they are saved.
    */
-  setOAuthTokens(tokens: OAuthTokens): void {
-    this.removeApiKey();
-    this.applyOAuthConnection({ ...tokens, userId: null, accountId: null });
+  async setOAuthTokens(tokens: OAuthTokens): Promise<void> {
+    await this.ready();
+    const connection: StoredOAuthConnection = {
+      ...tokens,
+      userId: null,
+      accountId: null,
+      updatedAt: Date.now(),
+    };
+    this.applyOAuthConnection(connection);
+    await this.saveConnection(connection);
   }
 
   /**
    * Binds the OAuth connection to the user and account from `GET /me`.
    */
-  setOAuthIdentity(userId: number, accountId: number): void {
+  async setOAuthIdentity(userId: number, accountId: number): Promise<void> {
+    await this.ready();
     if (!this.oauthConnection) {
       return;
     }
-    this.applyOAuthConnection({ ...this.oauthConnection, userId, accountId });
+    const connection: StoredOAuthConnection = {
+      ...this.oauthConnection,
+      userId,
+      accountId,
+      updatedAt: Date.now(),
+    };
+    this.applyOAuthConnection(connection);
+    await this.saveConnection(connection);
   }
 
   async disconnect(): Promise<void> {
-    const connection = this.oauthConnection;
-    this.removeApiKey();
-    this.clearOAuthConnection();
-    this.apiKey.set(null);
-    this.authMethod.set(null);
+    await this.ready();
+    // Sign out before awaiting so a refresh that finishes meanwhile sees it
+    // and does not restore the session.
+    const local = this.oauthConnection;
+    this.clearState();
 
-    if (connection) {
-      await this.revokeOAuthConnection(connection);
+    // Another tab or the service worker may have rotated the refresh token;
+    // revoke the latest one.
+    const latest = (await this.readStoredConnection()) ?? local;
+    await this.queueWrite(() => this.store.clear());
+    if (latest) {
+      await this.revokeOAuthConnection(latest);
     }
     await this.siteDataService.clearSiteData();
   }
 
-  isConnected(): Promise<boolean> {
-    return Promise.resolve(this.apiKey() !== null);
+  async isConnected(): Promise<boolean> {
+    await this.ready();
+    return this.apiKey() !== null;
   }
 
   /**
    * Returns a usable bearer token, refreshing an expiring OAuth token.
    */
   async getAccessToken(): Promise<string | null> {
+    await this.ready();
     const connection = this.oauthConnection;
     if (!connection || this.authMethod() !== 'oauth') {
       return this.apiKey();
     }
 
-    if (connection.expiresAt - ACCESS_TOKEN_EXPIRY_SKEW_MS > Date.now()) {
+    if (this.isFresh(connection)) {
       return connection.accessToken;
     }
 
-    return this.refreshOAuthToken(connection.accessToken);
+    const refreshed = await this.refreshOAuthToken(connection.accessToken);
+    if (refreshed) {
+      return refreshed;
+    }
+
+    // After a transient failure, keep using the current token so requests
+    // still reach the OAuth API (or its offline cache) and a 401 retries.
+    return this.authMethod() === 'oauth'
+      ? (this.oauthConnection?.accessToken ?? null)
+      : null;
   }
 
   /**
@@ -155,6 +189,7 @@ export class AuthService {
    * returns the new token, or null when there is nothing better to retry with.
    */
   async handleUnauthorized(rejectedToken: string): Promise<string | null> {
+    await this.ready();
     if (this.authMethod() !== 'oauth' || !this.oauthConnection) {
       return null;
     }
@@ -181,14 +216,15 @@ export class AuthService {
   private async refreshUnderLock(
     staleAccessToken: string
   ): Promise<string | null> {
-    // Another tab may have refreshed while this one waited for the lock.
-    const current = this.readStoredOAuthConnection();
+    // Another tab or the service worker may have refreshed while this one
+    // waited for the lock.
+    const current = await this.readLatestConnection();
     if (!current) {
       this.clearOAuthState();
       return null;
     }
-    if (current.accessToken !== staleAccessToken) {
-      this.applyOAuthConnection(current, false);
+    if (current.accessToken !== staleAccessToken && this.isFresh(current)) {
+      this.applyOAuthConnection(current);
       return current.accessToken;
     }
     if (!current.refreshToken) {
@@ -197,25 +233,101 @@ export class AuthService {
 
     try {
       const tokens = await this.oauthService.refresh(current.refreshToken);
-      this.applyOAuthConnection({
+      const refreshed: StoredOAuthConnection = {
         ...current,
         ...tokens,
         refreshToken: tokens.refreshToken ?? current.refreshToken,
-      });
+        updatedAt: Date.now(),
+      };
+      if (this.authMethod() !== 'oauth') {
+        // Signed out while the refresh was in flight: do not restore it.
+        void this.revokeOAuthConnection(refreshed);
+        return null;
+      }
+      this.applyOAuthConnection(refreshed);
+      // Still under the lock, so the service worker sees the rotated token.
+      await this.saveConnection(refreshed);
       return tokens.accessToken;
     } catch (error: unknown) {
       if (error instanceof OAuthError && error.terminal) {
+        const latest = await this.readLatestConnection();
+        if (latest && latest.refreshToken !== current.refreshToken) {
+          // Another tab rotated the grant first; keep its tokens.
+          this.applyOAuthConnection(latest);
+          return latest.accessToken;
+        }
+
         this.logger.warn('AuthService: OAuth grant is no longer valid', {
           code: error.code,
         });
-        this.clearOAuthConnection();
         this.clearOAuthState();
+        void this.queueWrite(() => this.store.clear());
         return null;
       }
 
       this.logger.warn('AuthService: OAuth refresh failed', error);
       return null;
     }
+  }
+
+  /**
+   * The latest connection across tabs and the service worker, or null when
+   * signed out. Falls back to this tab's connection when the store cannot be
+   * trusted.
+   */
+  private async readLatestConnection(): Promise<StoredOAuthConnection | null> {
+    const stored = await this.readStoredConnection();
+    return stored === undefined ? this.oauthConnection : stored;
+  }
+
+  /**
+   * The stored connection, null when none is stored, or undefined when the
+   * store cannot be read or missed this tab's last write.
+   */
+  private async readStoredConnection(): Promise<
+    StoredOAuthConnection | null | undefined
+  > {
+    await this.writes;
+    const stored = await this.store.read();
+    if (!stored.available || !this.storeIsCurrent) {
+      return undefined;
+    }
+    return stored.oauth ? fromRecord(stored.oauth) : null;
+  }
+
+  /**
+   * Saves the connection with what the service worker needs to refresh it.
+   * Failures are logged, not thrown.
+   */
+  private saveConnection(connection: StoredOAuthConnection): Promise<boolean> {
+    return this.queueWrite(async () => {
+      const tokenEndpoint = await this.oauthService.tokenEndpoint();
+      return this.store.writeOAuth({
+        ...connection,
+        tokenEndpoint,
+        clientId: this.oauthService.clientId(),
+      });
+    });
+  }
+
+  private queueWrite(task: () => Promise<boolean>): Promise<boolean> {
+    const previous = this.writes;
+    this.writes = (async () => {
+      await previous;
+      let saved = false;
+      try {
+        saved = await task();
+      } catch (error: unknown) {
+        this.logger.warn('AuthService: failed to save credentials', error);
+      }
+      this.storeIsCurrent = saved;
+      return saved;
+    })();
+    return this.writes;
+  }
+
+  private isFresh(connection: StoredOAuthConnection): boolean {
+    return connection.expiresAt - ACCESS_TOKEN_EXPIRY_SKEW_MS > Date.now();
   }
 
   private async withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
@@ -235,13 +347,7 @@ export class AuthService {
     }
   }
 
-  private applyOAuthConnection(
-    connection: StoredOAuthConnection,
-    persist = true
-  ): void {
-    if (persist) {
-      this.writeStorage(OAUTH_STORAGE_KEY, JSON.stringify(connection));
-    }
+  private applyOAuthConnection(connection: StoredOAuthConnection): void {
     this.oauthConnection = connection;
     this.oauthIdentity.set(
       connection.userId === null
@@ -252,85 +358,87 @@ export class AuthService {
     this.authMethod.set('oauth');
   }
 
-  private clearOAuthConnection(): void {
+  private applyApiKey(apiKey: string): void {
     this.oauthConnection = null;
-    this.removeStorage(OAUTH_STORAGE_KEY);
+    this.apiKey.set(apiKey);
+    this.authMethod.set('api-key');
   }
 
-  private clearOAuthState(): void {
-    if (this.authMethod() !== 'oauth') {
-      return;
-    }
-
+  private clearState(): void {
     this.oauthConnection = null;
     this.apiKey.set(null);
     this.authMethod.set(null);
   }
 
-  private readStoredOAuthConnection(): StoredOAuthConnection | null {
-    const raw = this.readStorage(OAUTH_STORAGE_KEY);
-    if (!raw) {
-      return null;
-    }
-
-    try {
-      const parsed = JSON.parse(raw) as Partial<StoredOAuthConnection>;
-      if (
-        typeof parsed.accessToken !== 'string' ||
-        typeof parsed.expiresAt !== 'number'
-      ) {
-        return null;
-      }
-      return {
-        accessToken: parsed.accessToken,
-        refreshToken: parsed.refreshToken ?? null,
-        expiresAt: parsed.expiresAt,
-        userId: parsed.userId ?? null,
-        accountId: parsed.accountId ?? null,
-      };
-    } catch {
-      return null;
+  private clearOAuthState(): void {
+    if (this.authMethod() === 'oauth') {
+      this.clearState();
     }
   }
 
-  private initialize(): void {
+  /**
+   * Loads the stored credentials on first use. Everything that reads them
+   * waits for this, and the route guards call it on the first navigation.
+   */
+  private ready(): Promise<void> {
+    this.loading ??= this.initialize();
+    return this.loading;
+  }
+
+  private async initialize(): Promise<void> {
     try {
-      const oauthConnection = this.readStoredOAuthConnection();
-      if (oauthConnection) {
-        this.applyOAuthConnection(oauthConnection, false);
+      const stored = await this.store.read();
+      if (stored.oauth) {
+        this.applyOAuthConnection(fromRecord(stored.oauth));
+        this.removeLegacyCredentials();
         return;
       }
 
-      const stored = this.readStoredApiKey();
-      if (stored) {
-        if (this.shouldIgnoreApiKey(stored)) {
-          this.removeApiKey();
-        } else {
-          this.apiKey.set(stored);
-          this.authMethod.set('api-key');
-          return;
+      const apiKey = stored.apiKey ?? this.readLegacyApiKey();
+      if (apiKey && this.shouldIgnoreApiKey(apiKey)) {
+        if (stored.apiKey) {
+          await this.queueWrite(() => this.store.clear());
         }
+        this.removeLegacyCredentials();
+      } else if (apiKey) {
+        this.applyApiKey(apiKey);
+        await this.migrateApiKey(apiKey, stored.apiKey);
+        return;
       }
 
       const environmentKey = resolveLunchMoneyApiKey();
-      if (environmentKey) {
-        if (this.shouldIgnoreApiKey(environmentKey)) {
-          this.logger.warn(
-            'AuthService: ignoring mock API key because the API base points to a real Lunch Money host'
-          );
-        } else {
-          this.storeApiKey(environmentKey);
-          this.apiKey.set(environmentKey);
-          this.authMethod.set('api-key');
-          return;
-        }
+      if (!environmentKey) {
+        return;
       }
-
-      this.apiKey.set(null);
-    } catch (error) {
-      this.logger.error('AuthService: failed to load stored API key', error);
-      this.apiKey.set(null);
+      if (this.shouldIgnoreApiKey(environmentKey)) {
+        this.logger.warn(
+          'AuthService: ignoring mock API key because the API base points to a real Lunch Money host'
+        );
+      } else {
+        this.applyApiKey(environmentKey);
+      }
+    } catch (error: unknown) {
+      this.logger.error('AuthService: failed to load credentials', error);
     }
+  }
+
+  /**
+   * Moves an API key saved by an earlier version from localStorage to the
+   * store. The old copy is removed only once the new one is saved, so a
+   * failed move is retried on the next load.
+   */
+  private async migrateApiKey(
+    apiKey: string,
+    storedApiKey: string | undefined
+  ): Promise<void> {
+    if (apiKey !== storedApiKey) {
+      const saved = await this.queueWrite(() => this.store.writeApiKey(apiKey));
+      if (!saved) {
+        return;
+      }
+      this.logger.info('AuthService: moved API key to IndexedDB');
+    }
+    this.removeLegacyCredentials();
   }
 
   private shouldIgnoreApiKey(key: string): boolean {
@@ -349,67 +457,40 @@ export class AuthService {
     );
   }
 
-  private storeApiKey(value: string): void {
-    this.writeStorage(API_KEY_STORAGE_KEY, value);
+  private readLegacyApiKey(): string | undefined {
+    if (!this.isBrowser()) {
+      return undefined;
+    }
+    try {
+      return localStorage.getItem(LEGACY_API_KEY_STORAGE_KEY) ?? undefined;
+    } catch (error: unknown) {
+      this.logger.error('AuthService: failed to read saved API key', error);
+      return undefined;
+    }
   }
 
-  private removeApiKey(): void {
-    this.removeStorage(API_KEY_STORAGE_KEY);
-  }
-
-  private readStoredApiKey(): string | null {
-    return this.readStorage(API_KEY_STORAGE_KEY);
-  }
-
-  private writeStorage(key: string, value: string): void {
-    if (!this.canUseLocalStorage()) {
+  private removeLegacyCredentials(): void {
+    if (!this.isBrowser()) {
       return;
     }
-
     try {
-      localStorage.setItem(key, value);
-    } catch (error) {
-      this.logger.error('AuthService: failed to persist credentials', error);
+      localStorage.removeItem(LEGACY_API_KEY_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_OAUTH_STORAGE_KEY);
+    } catch (error: unknown) {
+      this.logger.error('AuthService: failed to remove old credentials', error);
     }
   }
 
-  private removeStorage(key: string): void {
-    if (!this.canUseLocalStorage()) {
-      return;
-    }
-
-    try {
-      localStorage.removeItem(key);
-    } catch (error) {
-      this.logger.error('AuthService: failed to clear credentials', error);
-    }
-  }
-
-  private readStorage(key: string): string | null {
-    if (!this.canUseLocalStorage()) {
-      return null;
-    }
-
-    try {
-      return localStorage.getItem(key);
-    } catch (error) {
-      this.logger.error('AuthService: failed to read credentials', error);
-      return null;
-    }
-  }
-
-  private canUseLocalStorage(): boolean {
-    if (!isPlatformBrowser(this.platformId)) {
-      return false;
-    }
-
-    try {
-      const testKey = '__auth_service_storage_test__';
-      localStorage.setItem(testKey, '1');
-      localStorage.removeItem(testKey);
-      return true;
-    } catch {
-      return false;
-    }
+  private isBrowser(): boolean {
+    return isPlatformBrowser(this.platformId);
   }
 }
+
+const fromRecord = (record: StoredOAuthRecord): StoredOAuthConnection => ({
+  accessToken: record.accessToken,
+  refreshToken: record.refreshToken,
+  expiresAt: record.expiresAt,
+  userId: record.userId,
+  accountId: record.accountId,
+  updatedAt: record.updatedAt,
+});

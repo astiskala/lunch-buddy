@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { Router, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
-import { vi } from 'vitest';
+import { type Mock, vi } from 'vitest';
 import { AuthCallbackComponent } from './auth-callback.component';
 import { AuthService } from '../../core/services/auth.service';
 import { LunchMoneyService } from '../../core/services/lunchmoney.service';
@@ -18,12 +18,14 @@ describe('AuthCallbackComponent', () => {
   let oauthService: { completeAuthorization: ReturnType<typeof vi.fn> };
   let authService: {
     setOAuthTokens: ReturnType<typeof vi.fn>;
-    setOAuthIdentity: ReturnType<typeof vi.fn>;
+    setOAuthIdentity: Mock<
+      (userId: number, accountId: number) => Promise<void>
+    >;
     disconnect: ReturnType<typeof vi.fn>;
   };
   let lunchmoneyService: { getUser: ReturnType<typeof vi.fn> };
 
-  const render = async () => {
+  const render = async (onNavigate?: () => void) => {
     TestBed.configureTestingModule({
       imports: [AuthCallbackComponent],
       providers: [
@@ -35,7 +37,10 @@ describe('AuthCallbackComponent', () => {
       ],
     });
     const router = TestBed.inject(Router);
-    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const navigate = vi.spyOn(router, 'navigate').mockImplementation(() => {
+      onNavigate?.();
+      return Promise.resolve(true);
+    });
     const fixture = TestBed.createComponent(AuthCallbackComponent);
     fixture.detectChanges();
     // Sign-in completes asynchronously; wait until it navigates.
@@ -49,8 +54,8 @@ describe('AuthCallbackComponent', () => {
   beforeEach(() => {
     oauthService = { completeAuthorization: vi.fn().mockResolvedValue(tokens) };
     authService = {
-      setOAuthTokens: vi.fn(),
-      setOAuthIdentity: vi.fn(),
+      setOAuthTokens: vi.fn().mockResolvedValue(undefined),
+      setOAuthIdentity: vi.fn().mockResolvedValue(undefined),
       disconnect: vi.fn().mockResolvedValue(undefined),
     };
     lunchmoneyService = {
@@ -64,6 +69,22 @@ describe('AuthCallbackComponent', () => {
     expect(authService.setOAuthTokens).toHaveBeenCalledWith(tokens);
     expect(authService.setOAuthIdentity).toHaveBeenCalledWith(18_328, 18_221);
     expect(navigate).toHaveBeenCalledWith(['/dashboard'], { replaceUrl: true });
+  });
+
+  it('opens the dashboard only once the identity is saved', async () => {
+    let saved = false;
+    authService.setOAuthIdentity.mockImplementation(async () => {
+      await Promise.resolve();
+      saved = true;
+    });
+    let savedWhenNavigating: boolean | undefined;
+
+    const { navigate } = await render(() => {
+      savedWhenNavigating = saved;
+    });
+
+    expect(navigate).toHaveBeenCalledWith(['/dashboard'], { replaceUrl: true });
+    expect(savedWhenNavigating).toBe(true);
   });
 
   it('explains a declined authorization', async () => {

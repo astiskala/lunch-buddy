@@ -15,6 +15,7 @@ import { LunchMoneyService } from '../../core/services/lunchmoney.service';
 import { BackgroundSyncService } from '../../core/services/background-sync.service';
 import { LoggerService } from '../../core/services/logger.service';
 import { BudgetService, CategoryPreferences } from './budget.service';
+import { getCurrentMonthRange, toIsoDate } from '../utils/date.util';
 import {
   createSpyObj as createSpyObject,
   type SpyObj as SpyObject,
@@ -53,11 +54,13 @@ class MockLunchMoneyService {
     return of(this.categoryTransactionsResponse);
   }
 
+  recurringExpenses: RecurringExpense[] = [];
+
   getRecurringExpenses(
     _startDate: string,
     _endDate: string
   ): Observable<RecurringExpense[]> {
-    return of([]);
+    return of(this.recurringExpenses);
   }
 }
 
@@ -133,6 +136,27 @@ const createTransaction = (overrides: Partial<Transaction>): Transaction => ({
   children: [],
   files: [],
   source: null,
+  ...overrides,
+});
+
+const createRecurring = (
+  overrides: Partial<RecurringExpense>
+): RecurringExpense => ({
+  id: 1,
+  start_date: '2020-01-01',
+  end_date: null,
+  cadence: '1 month',
+  status: 'reviewed',
+  payee: 'Gym',
+  amount: '25',
+  to_base: 25,
+  currency: 'USD',
+  description: null,
+  anchor_date: null,
+  next_occurrence: null,
+  found_transactions: [],
+  type: 'suggested',
+  category_id: 1,
   ...overrides,
 });
 
@@ -835,17 +859,38 @@ describe('BudgetService background sync', () => {
     expect(parsed.end).toBe('2026-01-28');
   });
 
-  it('restores saved custom period on initialization', () => {
+  it('drops a saved custom period once the budget follows calendar months', () => {
     localStorage.setItem(
       CUSTOM_PERIOD_KEY,
       JSON.stringify({ start: '2026-01-10', end: '2026-01-23' })
     );
+    lunchMoney.budgetSummaryQueue = [
+      { aligned: true, items: [createSummary('2026-01-01', {})], periods: [] },
+    ];
 
     initService();
 
-    expect(service.getPeriodMode()).toBe('non-aligned');
-    expect(service.getStartDate()).toBe('2026-01-10');
-    expect(service.getEndDate()).toBe('2026-01-23');
+    expect(service.getPeriodMode()).toBe('monthly');
+    expect(service.getStartDate()).toBe(
+      toIsoDate(getCurrentMonthRange().start)
+    );
+    expect(localStorage.getItem(CUSTOM_PERIOD_KEY)).toBeNull();
+    expect(service.getSavedCustomPeriod()).toBeNull();
+  });
+
+  it('ignores a budget response for a period the user has left', () => {
+    const current = new Subject<BudgetSummaryResult>();
+    const previous = new Subject<BudgetSummaryResult>();
+    vi.spyOn(lunchMoney, 'getBudgetSummary')
+      .mockReturnValueOnce(current.asObservable())
+      .mockReturnValueOnce(previous.asObservable());
+    initService();
+
+    service.goToPreviousPeriod();
+    emitAligned(previous, [createSummary('2026-01-01', { category_id: 2 })]);
+    emitAligned(current, [createSummary('2026-02-01', { category_id: 1 })]);
+
+    expect(service.getExpenses().map(item => item.categoryId)).toEqual([2]);
   });
 
   it('uses saved custom period instead of prompting dialog when API returns aligned=false', () => {
@@ -869,12 +914,16 @@ describe('BudgetService background sync', () => {
       },
     ];
 
+    const recurringSpy = vi.spyOn(lunchMoney, 'getRecurringExpenses');
+
     initService();
 
     expect(service.getPeriodMode()).toBe('non-aligned');
     expect(service.getNonAlignedPeriodRequired()).toBe(false);
     expect(service.getStartDate()).toBe('2026-01-10');
     expect(service.getEndDate()).toBe('2026-01-23');
+    expect(recurringSpy).toHaveBeenLastCalledWith('2026-01-10', '2026-01-23');
+    expect(localStorage.getItem(CUSTOM_PERIOD_KEY)).not.toBeNull();
   });
 
   it('ignores invalid saved custom period data', () => {
@@ -883,5 +932,376 @@ describe('BudgetService background sync', () => {
 
     // Should fall back to current month (monthly mode).
     expect(service.getPeriodMode()).toBe('monthly');
+  });
+
+  describe('recurring expenses', () => {
+    // The last day of the displayed month is always today or later.
+    const monthEnd = () => service.getEndDate();
+
+    it('groups occurrences by category and sorts them by date', () => {
+      initService();
+      lunchMoney.recurringExpenses = [
+        createRecurring({ id: 1, category_id: 1, next_occurrence: monthEnd() }),
+        createRecurring({
+          id: 2,
+          category_id: 1,
+          next_occurrence: service.getStartDate(),
+        }),
+        createRecurring({
+          id: 3,
+          category_id: null,
+          next_occurrence: monthEnd(),
+        }),
+        createRecurring({
+          id: 4,
+          category_id: null,
+          next_occurrence: service.getStartDate(),
+        }),
+        createRecurring({ id: 5, start_date: null }),
+      ];
+      service.loadRecurringExpenses();
+
+      const { assigned, unassigned } = service.getRecurringByCategory();
+      expect(assigned.get(1)?.map(entry => entry.expense.id)).toEqual([2, 1]);
+      expect(unassigned.map(entry => entry.expense.id)).toEqual([4, 3]);
+    });
+
+    it('adds pending recurring amounts to the upcoming totals by type', () => {
+      initService();
+      const monthKey = service.getStartDate();
+      emitAligned(lunchMoney.budgetSummary$, [
+        createSummary(monthKey, { category_id: 1 }),
+        createSummary(monthKey, {
+          category_id: 2,
+          category_name: 'Salary',
+          is_income: true,
+        }),
+        createSummary(monthKey, { category_id: 3, category_name: 'Hidden' }),
+      ]);
+      service.updatePreferences(current => ({
+        ...current,
+        hiddenCategoryIds: [3],
+      }));
+      lunchMoney.recurringExpenses = [
+        createRecurring({ id: 1, category_id: 1, next_occurrence: monthEnd() }),
+        createRecurring({
+          id: 2,
+          category_id: 2,
+          amount: '-1000',
+          to_base: -1000,
+          next_occurrence: monthEnd(),
+        }),
+        // Hidden categories do not count towards the totals.
+        createRecurring({ id: 3, category_id: 3, next_occurrence: monthEnd() }),
+      ];
+
+      service.loadRecurringExpenses();
+
+      expect(service.getExpenseTotals().upcoming).toBe(25);
+      expect(service.getIncomeTotals().upcoming).toBe(1000);
+    });
+
+    it('does not count a paid recurring item as upcoming', () => {
+      initService();
+      const monthKey = service.getStartDate();
+      emitAligned(lunchMoney.budgetSummary$, [
+        createSummary(monthKey, { category_id: 1 }),
+      ]);
+      lunchMoney.recurringExpenses = [
+        createRecurring({
+          category_id: 1,
+          next_occurrence: monthEnd(),
+          found_transactions: [{ date: monthEnd(), transaction_id: 9 }],
+        }),
+      ];
+
+      service.loadRecurringExpenses();
+
+      expect(service.getExpenseTotals().upcoming).toBe(0);
+      expect(service.getExpenses()[0]?.recurringTotal).toBe(0);
+    });
+
+    it('recomputes recurring totals from the loaded data each time', () => {
+      initService();
+      const monthKey = service.getStartDate();
+      const summary = createSummary(monthKey, { category_id: 1 });
+      summary.totals = { ...summary.totals, recurring_expected: 40 };
+      emitAligned(lunchMoney.budgetSummary$, [summary]);
+      expect(service.getExpenses()[0]?.recurringTotal).toBe(40);
+
+      lunchMoney.recurringExpenses = [
+        createRecurring({ category_id: 1, next_occurrence: monthEnd() }),
+      ];
+      service.loadRecurringExpenses();
+      expect(service.getExpenses()[0]?.recurringTotal).toBe(25);
+
+      lunchMoney.recurringExpenses = [];
+      service.loadRecurringExpenses();
+      expect(service.getExpenses()[0]?.recurringTotal).toBe(40);
+    });
+  });
+
+  describe('period navigation', () => {
+    it('ignores an empty or reversed custom period', () => {
+      initService();
+      const start = service.getStartDate();
+
+      service.setCustomPeriod('2025-02-10', '2025-02-01');
+      service.setCustomPeriod('', '2025-02-01');
+
+      expect(service.getPeriodMode()).toBe('monthly');
+      expect(service.getStartDate()).toBe(start);
+    });
+
+    it('does not move a custom period into the future', () => {
+      initService();
+      const today = new Date();
+      const start = new Date(today.getFullYear(), today.getMonth(), 1);
+      const end = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+      const iso = (date: Date) =>
+        `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+      service.setCustomPeriod(iso(start), iso(end));
+
+      service.goToNextPeriod();
+
+      expect(service.getStartDate()).toBe(iso(start));
+      expect(service.getCanNavigateToNextMonth()).toBe(false);
+    });
+
+    it('can move forward between detected sub-monthly periods', () => {
+      initService();
+      const periods = [
+        { startDate: '2020-01-01', endDate: '2020-01-14' },
+        { startDate: '2020-01-15', endDate: '2020-01-31' },
+      ];
+      lunchMoney.budgetSummary$.next({
+        aligned: true,
+        items: [createSummary(service.getStartDate(), {})],
+        periods,
+      });
+
+      // Today is in neither period, so the first one is shown.
+      expect(service.getPeriodMode()).toBe('sub-monthly');
+      expect(service.getStartDate()).toBe('2020-01-01');
+      expect(service.getCanNavigateToNextMonth()).toBe(true);
+
+      service.goToNextPeriod();
+
+      expect(service.getStartDate()).toBe('2020-01-15');
+      expect(service.getEndDate()).toBe('2020-01-31');
+      expect(service.getCanNavigateToNextMonth()).toBe(true);
+    });
+  });
+
+  describe('load results', () => {
+    const fail = (error: unknown) => {
+      vi.spyOn(lunchMoney, 'getBudgetSummary').mockReturnValue(
+        throwError(() => error)
+      );
+      initService();
+      return requireValue(service.getErrors()[0]).message;
+    };
+
+    it.each([
+      [403, 'Authentication failed'],
+      [429, 'rate-limiting'],
+      [503, 'currently unavailable'],
+    ])('explains an HTTP %i error', (status, message) => {
+      expect(fail(new HttpErrorResponse({ status }))).toContain(message);
+    });
+
+    it('keeps a meaningful error message', () => {
+      expect(fail(new Error('Boom'))).toBe('Boom');
+    });
+
+    it('falls back to a generic message for an empty error', () => {
+      expect(fail({})).toContain('Unexpected error while loading budget data');
+    });
+
+    it('does not record a refresh time while offline', () => {
+      const onLine = vi
+        .spyOn(navigator, 'onLine', 'get')
+        .mockReturnValue(false);
+      initService();
+      emitAligned(lunchMoney.budgetSummary$, [
+        createSummary(service.getStartDate(), {}),
+      ]);
+
+      expect(service.getLastRefresh()).toBeNull();
+      expect(service.getIsLoading()).toBe(false);
+      onLine.mockRestore();
+    });
+
+    it('restores the last refresh time and ignores an invalid one', () => {
+      localStorage.setItem(
+        'lunchbuddy.lastRefresh',
+        '2025-01-02T03:04:05.000Z'
+      );
+      initService();
+      expect(service.getLastRefresh()?.toISOString()).toBe(
+        '2025-01-02T03:04:05.000Z'
+      );
+
+      TestBed.resetTestingModule();
+      localStorage.setItem('lunchbuddy.lastRefresh', 'not a date');
+      initService();
+      expect(service.getLastRefresh()).toBeNull();
+    });
+
+    it('logs when background preferences cannot be synced', async () => {
+      const failure = new Error('sync failed');
+      backgroundSync.updateBudgetPreferences.mockRejectedValue(failure);
+
+      initService();
+
+      await vi.waitFor(() => {
+        expect(loggerSpies.error).toHaveBeenCalledWith(
+          'Failed to sync background preferences',
+          failure
+        );
+      });
+    });
+  });
+
+  describe('uncategorised transactions', () => {
+    const uncategorised = (monthKey: string) =>
+      createSummary(monthKey, {
+        category_id: null,
+        category_name: 'Uncategorized',
+      });
+
+    it('falls back to the summary when transactions cannot be loaded', () => {
+      vi.spyOn(lunchMoney, 'getCategoryTransactions').mockReturnValue(
+        throwError(() => new Error('offline'))
+      );
+      initService();
+
+      emitAligned(lunchMoney.budgetSummary$, [
+        uncategorised(service.getStartDate()),
+      ]);
+
+      expect(loggerSpies.error).toHaveBeenCalledWith(
+        'Failed to fetch uncategorised transactions',
+        expect.any(Error)
+      );
+      expect(service.getExpenses().map(item => item.categoryName)).toEqual([
+        'Uncategorized',
+      ]);
+    });
+
+    it('falls back to the summary when every amount is zero or invalid', () => {
+      lunchMoney.categoryTransactionsResponse = {
+        has_more: false,
+        transactions: [
+          createTransaction({ id: 1, amount: '0', to_base: 0 }),
+          createTransaction({
+            id: 2,
+            amount: 'abc',
+            to_base: null,
+          }),
+        ],
+      };
+      initService();
+
+      emitAligned(lunchMoney.budgetSummary$, [
+        uncategorised(service.getStartDate()),
+      ]);
+
+      expect(service.getExpenses().map(item => item.categoryName)).toEqual([
+        'Uncategorized',
+      ]);
+    });
+
+    it('uses the category total budget when there is no occurrence', () => {
+      lunchMoney.categoryTransactionsResponse = {
+        has_more: false,
+        transactions: [createTransaction({ amount: '30', to_base: 30 })],
+      };
+      initService();
+      const summary = uncategorised(service.getStartDate());
+      delete summary.occurrence;
+
+      emitAligned(lunchMoney.budgetSummary$, [summary]);
+
+      const [expense] = service.getExpenses();
+      expect(expense?.categoryName).toBe('Uncategorised Expenses');
+      expect(expense?.budgetAmount).toBe(100);
+      expect(expense?.budgetCurrency).toBeNull();
+      expect(expense?.progressRatio).toBeCloseTo(0.3);
+    });
+  });
+
+  describe('when localStorage fails', () => {
+    it('falls back to default preferences when stored ones are corrupt', () => {
+      localStorage.setItem(PREFERENCES_KEY, '{broken');
+
+      initService();
+
+      expect(service.getPreferences()).toEqual(defaultPreferences);
+      expect(loggerSpies.error).toHaveBeenCalledWith(
+        'Failed to load preferences',
+        expect.any(SyntaxError)
+      );
+    });
+
+    it('ignores a corrupt custom period', () => {
+      localStorage.setItem(CUSTOM_PERIOD_KEY, '{broken');
+
+      initService();
+
+      expect(service.getSavedCustomPeriod()).toBeNull();
+      expect(loggerSpies.error).toHaveBeenCalledWith(
+        'Failed to load custom period',
+        expect.any(SyntaxError)
+      );
+    });
+
+    it('logs instead of throwing when writes fail', () => {
+      initService();
+      const setItem = vi
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(() => {
+          throw new Error('full');
+        });
+
+      service.updatePreferences(current => ({ ...current }));
+      service.setCustomPeriod('2025-01-01', '2025-01-10');
+      emitAligned(lunchMoney.budgetSummary$, [
+        createSummary(service.getStartDate(), {}),
+      ]);
+      setItem.mockRestore();
+
+      for (const message of [
+        'Failed to save preferences',
+        'Failed to save custom period',
+        'Failed to store last refresh timestamp',
+      ]) {
+        expect(loggerSpies.error).toHaveBeenCalledWith(
+          message,
+          expect.any(Error)
+        );
+      }
+    });
+  });
+
+  describe('grouped categories', () => {
+    it('keeps a grouped category whose group row is missing', () => {
+      storePreferences({ hideGroupedCategories: true });
+      initService();
+      const monthKey = service.getStartDate();
+
+      emitAligned(lunchMoney.budgetSummary$, [
+        createSummary(monthKey, { category_id: 10, group_id: 99 }),
+        createSummary(monthKey, {
+          category_id: 11,
+          category_name: 'Other',
+          group_id: 99,
+        }),
+      ]);
+
+      expect(service.getExpenses().map(item => item.categoryId)).toEqual([
+        10, 11,
+      ]);
+    });
   });
 });

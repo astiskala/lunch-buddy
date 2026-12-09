@@ -254,5 +254,44 @@ describe('lunchmoneyInterceptor', () => {
       );
       request.flush({});
     });
+
+    it('passes other errors through without refreshing', async () => {
+      let status: number | undefined;
+      httpClient.get(apiUrl('/me')).subscribe({
+        error: (error: unknown) =>
+          (status = (error as { status: number }).status),
+      });
+      await settle();
+
+      httpMock
+        .expectOne(apiUrl('/me'))
+        .flush({}, { status: 500, statusText: 'Server Error' });
+      await settle();
+
+      expect(status).toBe(500);
+      expect(authServiceSpy.handleUnauthorized.mock.calls).toEqual([]);
+    });
+
+    it('leaves requests outside the configured base on their host', async () => {
+      authServiceSpy.getApiBase.mockReturnValue(
+        'https://api-alpha.lunchmoney.dev/v2'
+      );
+      httpClient.get('https://api.lunchmoney.app/v2/me').subscribe();
+      await settle();
+
+      const request = httpMock.expectOne('https://api.lunchmoney.app/v2/me');
+      expect(request.request.headers.get('Authorization')).toBe(
+        'Bearer test-api-key'
+      );
+      request.flush({});
+    });
+  });
+
+  it('does not authorize unparseable URLs', () => {
+    httpClient.get('https://[invalid').subscribe({ error: () => {} });
+
+    const request = httpMock.expectOne('https://[invalid');
+    expect(request.request.headers.has('Authorization')).toBe(false);
+    request.flush({});
   });
 });

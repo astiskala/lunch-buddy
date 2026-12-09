@@ -1,11 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import {
+  buildBudgetProgress,
   calculateBudgetStatus,
   mergeSummaryWithCategories,
   pickOccurrence,
   extractPeriods,
+  rankBudgetProgress,
 } from './budget.util';
 import {
+  BudgetProgress,
+  BudgetSummaryItem,
   LunchMoneyCategory,
   SummaryCategoryOccurrence,
   SummaryResponse,
@@ -336,6 +340,224 @@ describe('Budget Utilities', () => {
         ],
       };
       expect(extractPeriods(summary)).toEqual([]);
+    });
+  });
+
+  describe('calculateBudgetStatus edges', () => {
+    it('treats spending exactly the budget as on track', () => {
+      expect(calculateBudgetStatus(100, 100, 0.2, false)).toBe('on-track');
+      expect(calculateBudgetStatus(100.4, 100, 0.2, false)).toBe('on-track');
+    });
+
+    it('clamps month progress to between 0 and 1', () => {
+      expect(calculateBudgetStatus(90, 100, 5, false)).toBe('on-track');
+      expect(calculateBudgetStatus(10, 100, -1, false)).toBe('at-risk');
+      expect(calculateBudgetStatus(0, 1000, -1, true)).toBe('on-track');
+    });
+
+    it('counts refunds as nothing spent', () => {
+      expect(calculateBudgetStatus(-50, 100, 0.5, false)).toBe('on-track');
+    });
+  });
+
+  describe('mergeSummaryWithCategories without category metadata', () => {
+    it('uses safe defaults for a summary category with no metadata', () => {
+      const [item] = mergeSummaryWithCategories(
+        {
+          aligned: true,
+          categories: [
+            {
+              category_id: 42,
+              totals: {
+                other_activity: 5,
+                recurring_activity: 0,
+                budgeted: null,
+                available: null,
+                recurring_remaining: 0,
+                recurring_expected: 0,
+              },
+            },
+          ],
+        },
+        []
+      );
+
+      expect(item).toMatchObject({
+        category_id: 42,
+        category_name: 'Uncategorized',
+        category_group_name: null,
+        group_id: null,
+        is_group: false,
+        is_income: false,
+        exclude_from_budget: false,
+        exclude_from_totals: false,
+        order: null,
+        archived: false,
+      });
+    });
+
+    it('leaves the group name empty when the group is unknown', () => {
+      const [item] = mergeSummaryWithCategories(
+        { aligned: true, categories: [] },
+        [
+          {
+            id: 1,
+            name: 'Orphan',
+            is_income: false,
+            exclude_from_budget: false,
+            exclude_from_totals: false,
+            archived: false,
+            updated_at: '',
+            created_at: '',
+            is_group: false,
+            group_id: 99,
+            description: null,
+            archived_at: null,
+            order: undefined as unknown as number,
+            collapsed: false,
+          },
+        ]
+      );
+
+      expect(item?.category_group_name).toBeNull();
+      expect(item?.order).toBeNull();
+    });
+  });
+
+  describe('buildBudgetProgress', () => {
+    const summary = (
+      overrides: Partial<BudgetSummaryItem> = {}
+    ): BudgetSummaryItem => ({
+      category_id: 1,
+      category_name: 'Caf&#233;',
+      category_group_name: 'Food &amp; Drink',
+      group_id: 10,
+      is_group: false,
+      is_income: false,
+      exclude_from_budget: false,
+      exclude_from_totals: false,
+      order: 0,
+      archived: false,
+      totals: {
+        other_activity: 30,
+        recurring_activity: 20,
+        budgeted: 200,
+        available: null,
+        recurring_remaining: 0,
+        recurring_expected: 15,
+      },
+      ...overrides,
+    });
+
+    it('builds progress from totals when there is no occurrence', () => {
+      const progress = buildBudgetProgress(summary(), '2025-10-01', 0.5);
+
+      expect(progress).toMatchObject({
+        categoryName: 'Café',
+        categoryGroupName: 'Food & Drink',
+        budgetAmount: 200,
+        budgetCurrency: null,
+        spent: 50,
+        remaining: 150,
+        numTransactions: 0,
+        isAutomated: false,
+        recurringTotal: 15,
+        progressRatio: 0.25,
+        status: 'on-track',
+        monthKey: '2025-10-01',
+      });
+    });
+
+    it('prefers the occurrence budget and caps progress at 100%', () => {
+      const progress = buildBudgetProgress(
+        summary({
+          occurrence: {
+            current: true,
+            start_date: '2025-10-01',
+            end_date: '2025-10-31',
+            other_activity: 0,
+            recurring_activity: 0,
+            budgeted: 40,
+            budgeted_amount: '40',
+            budgeted_currency: 'EUR',
+            notes: null,
+            num_transactions: 3,
+            is_automated: true,
+          },
+        }),
+        '2025-10-01',
+        0.5
+      );
+
+      expect(progress).toMatchObject({
+        budgetAmount: 40,
+        budgetCurrency: 'EUR',
+        numTransactions: 3,
+        isAutomated: true,
+        progressRatio: 1,
+        status: 'over',
+      });
+    });
+
+    it('uses received amounts for income', () => {
+      const progress = buildBudgetProgress(
+        summary({
+          is_income: true,
+          totals: {
+            other_activity: -500,
+            recurring_activity: 0,
+            budgeted: 1000,
+            available: null,
+            recurring_remaining: 0,
+            recurring_expected: 0,
+          },
+        }),
+        '2025-10-01',
+        0.5
+      );
+
+      expect(progress.remaining).toBe(500);
+      expect(progress.progressRatio).toBe(0.5);
+    });
+
+    it('has no progress without a budget', () => {
+      const progress = buildBudgetProgress(
+        summary({
+          totals: { ...summary().totals, budgeted: null },
+        }),
+        '2025-10-01',
+        0.5
+      );
+
+      expect(progress.budgetAmount).toBe(0);
+      expect(progress.progressRatio).toBe(0);
+    });
+  });
+
+  describe('rankBudgetProgress', () => {
+    const item = (categoryId: number | null): BudgetProgress =>
+      ({ categoryId }) as BudgetProgress;
+    const ids = (items: BudgetProgress[]) =>
+      items.map(entry => entry.categoryId);
+
+    it('keeps API order without a custom order', () => {
+      const items = [item(3), item(1)];
+      const ranked = rankBudgetProgress(items);
+
+      expect(ids(ranked)).toEqual([3, 1]);
+      expect(ranked).not.toBe(items);
+    });
+
+    it('puts custom-ordered items first and keeps the rest in API order', () => {
+      const items = [5, null, 2, 4, 1].map(id => item(id));
+
+      expect(ids(rankBudgetProgress(items, [1, 2]))).toEqual([
+        1,
+        2,
+        5,
+        null,
+        4,
+      ]);
     });
   });
 });

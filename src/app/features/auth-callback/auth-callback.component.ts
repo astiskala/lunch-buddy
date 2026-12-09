@@ -12,11 +12,13 @@ import { LoggerService } from '../../core/services/logger.service';
 import { LunchMoneyService } from '../../core/services/lunchmoney.service';
 import { OAuthError, OAuthService } from '../../core/services/oauth.service';
 
-const ERROR_MESSAGES: Record<string, string> = {
-  access_denied: 'You chose not to connect Lunch Buddy to Lunch Money.',
-  invalid_state:
+const ERROR_MESSAGES = new Map<string, string>([
+  ['access_denied', 'You chose not to connect Lunch Buddy to Lunch Money.'],
+  [
+    'invalid_state',
     'This sign-in link has expired or was already used. Please try again.',
-};
+  ],
+]);
 const DEFAULT_ERROR_MESSAGE =
   'We could not connect to Lunch Money. Please try again.';
 
@@ -50,13 +52,11 @@ export class AuthCallbackComponent implements OnInit {
 
     try {
       const tokens = await this.oauthService.completeAuthorization(query);
-      this.authService.setOAuthTokens(tokens);
+      await this.authService.setOAuthTokens(tokens);
       storedTokens = true;
 
       const user = await firstValueFrom(this.lunchmoneyService.getUser());
-      this.authService.setOAuthIdentity(user.id, user.account_id);
-
-      await this.router.navigate(['/dashboard'], { replaceUrl: true });
+      await this.authService.setOAuthIdentity(user.id, user.account_id);
     } catch (error: unknown) {
       const code = error instanceof OAuthError ? error.code : 'unknown';
       this.logger.warn('AuthCallbackComponent: OAuth sign-in failed', {
@@ -65,8 +65,12 @@ export class AuthCallbackComponent implements OnInit {
       if (storedTokens) {
         await this.authService.disconnect();
       }
-      this.errorMessage.set(ERROR_MESSAGES[code] ?? DEFAULT_ERROR_MESSAGE);
+      this.errorMessage.set(ERROR_MESSAGES.get(code) ?? DEFAULT_ERROR_MESSAGE);
       await this.router.navigate([], { replaceUrl: true });
+      return;
     }
+
+    // Outside the try: a navigation failure must not revoke a completed sign-in.
+    await this.router.navigate(['/dashboard'], { replaceUrl: true });
   }
 }

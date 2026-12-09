@@ -2,7 +2,7 @@ import { Injectable, PLATFORM_ID, effect, inject } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { environment } from '../../../environments/environment';
 import { LoggerService } from './logger.service';
-import { AuthService } from './auth.service';
+import { AuthMethod, AuthService } from './auth.service';
 
 const PERIODIC_SYNC_TAG = 'lunchbuddy-daily-budget-sync';
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -24,6 +24,8 @@ interface BudgetPreferencesPayload {
 }
 
 interface BackgroundConfigPayload {
+  // For OAuth, the worker reads and refreshes tokens from its shared store.
+  authMethod: AuthMethod | null;
   apiKey: string | null;
   connectionId: string | null;
   apiBaseUrl: string;
@@ -44,6 +46,7 @@ export class BackgroundSyncService {
   private registrationPromise: Promise<ServiceWorkerRegistration | null> | null =
     null;
   private currentConfig: BackgroundConfigPayload = {
+    authMethod: null,
     apiKey: null,
     connectionId: null,
     apiBaseUrl: this.apiBaseUrl,
@@ -66,6 +69,7 @@ export class BackgroundSyncService {
   ): Promise<void> {
     this.currentConfig = {
       ...this.currentConfig,
+      authMethod: this.authService.getAuthMethod(),
       apiKey,
       connectionId,
       apiBaseUrl: this.authService.getApiBase(),

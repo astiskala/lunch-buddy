@@ -44,6 +44,13 @@ describe('Date Utils', () => {
     it('should reject invalid day-only values', () => {
       expect(parseDateString('2025-02-30')).toBeNull();
     });
+
+    it('should trim input and reject blank or unparseable values', () => {
+      expect(parseDateString('  2025-10-01  ')?.getDate()).toBe(1);
+      expect(parseDateString(' '.repeat(3))).toBeNull();
+      expect(parseDateString(null)).toBeNull();
+      expect(parseDateString('not a date')).toBeNull();
+    });
   });
 
   describe('getMonthProgress', () => {
@@ -162,6 +169,21 @@ describe('Date Utils', () => {
     it('should return 0 for invalid dates', () => {
       expect(getPeriodProgress('', '2025-10-14')).toBe(0);
       expect(getPeriodProgress('2025-10-01', '')).toBe(0);
+    });
+
+    it('should return 0 when the period ends before it starts', () => {
+      expect(
+        getPeriodProgress('2025-10-14', '2025-10-01', new Date(2025, 9, 7))
+      ).toBe(0);
+    });
+
+    it('should clamp progress outside the period', () => {
+      expect(
+        getPeriodProgress('2025-10-01', '2025-10-14', new Date(2025, 8, 1))
+      ).toBe(0);
+      expect(
+        getPeriodProgress('2025-10-01', '2025-10-14', new Date(2025, 11, 1))
+      ).toBe(1);
     });
 
     it('should return low progress at the start of period', () => {

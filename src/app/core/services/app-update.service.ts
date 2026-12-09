@@ -1,7 +1,10 @@
 import { Injectable, inject } from '@angular/core';
+import { NavigationEnd, Router } from '@angular/router';
 import { SwUpdate } from '@angular/service-worker';
+import { filter, firstValueFrom } from 'rxjs';
 
 import { LoggerService } from './logger.service';
+import { OAUTH_CALLBACK_PATH } from './oauth.service';
 
 @Injectable({
   providedIn: 'root',
@@ -9,6 +12,7 @@ import { LoggerService } from './logger.service';
 export class AppUpdateService {
   private readonly logger = inject(LoggerService);
   private readonly swUpdate = inject(SwUpdate, { optional: true });
+  private readonly router = inject(Router, { optional: true });
 
   constructor() {
     if (!this.swUpdate?.isEnabled) {
@@ -41,12 +45,21 @@ export class AppUpdateService {
         return;
       }
 
-      this.logger.info('AppUpdateService: new version ready, activating');
       void this.activateAndReload();
     });
   }
 
   private async activateAndReload(): Promise<void> {
+    // Reloading the OAuth callback would replay a code that is already
+    // spent, and new chunks could break the dashboard it navigates to.
+    if (this.isOnOAuthCallback()) {
+      this.logger.info(
+        'AppUpdateService: new version ready, waiting for sign-in to finish'
+      );
+      await this.leftOAuthCallback();
+    }
+
+    this.logger.info('AppUpdateService: new version ready, activating');
     try {
       await this.swUpdate?.activateUpdate();
     } catch (error) {
@@ -56,7 +69,31 @@ export class AppUpdateService {
     }
   }
 
+  private isOnOAuthCallback(): boolean {
+    return isOAuthCallbackUrl(globalThis.location.pathname);
+  }
+
+  private async leftOAuthCallback(): Promise<void> {
+    if (!this.router) {
+      return;
+    }
+    await firstValueFrom(
+      this.router.events.pipe(
+        filter(
+          (event): event is NavigationEnd =>
+            event instanceof NavigationEnd &&
+            !isOAuthCallbackUrl(event.urlAfterRedirects)
+        )
+      )
+    );
+  }
+
   protected reloadWindow(): void {
     globalThis.window.location.reload();
   }
 }
+
+const isOAuthCallbackUrl = (url: string): boolean => {
+  const path = url.split(/[?#]/, 1)[0];
+  return path === OAUTH_CALLBACK_PATH;
+};

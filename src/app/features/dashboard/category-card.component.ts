@@ -1,7 +1,9 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   signal,
+  untracked,
   input,
   computed,
   inject,
@@ -9,6 +11,7 @@ import {
   LOCALE_ID,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
+import { Subscription } from 'rxjs';
 import { ProgressBarComponent } from '../../shared/components/progress-bar/progress-bar.component';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import {
@@ -95,7 +98,15 @@ export class CategoryCardComponent {
   readonly transactionsLoadError = signal(false);
 
   protected readonly isOffline = this.offlineService.getOfflineStatus();
-  private lastIncludeAllTransactions: boolean | null = null;
+  // Cards are reused across periods, so reload whenever this changes.
+  private readonly transactionsQuery = computed(() => ({
+    categoryId: this.item().categoryId,
+    startDate: this.startDate(),
+    endDate: this.endDate(),
+    includeAllTransactions: this.includeAllTransactions(),
+  }));
+  private loadedQueryKey: string | null = null;
+  private transactionsSubscription: Subscription | null = null;
 
   constructor() {
     effect(() => {
@@ -103,15 +114,17 @@ export class CategoryCardComponent {
         return;
       }
 
-      const isIncludeAll = this.includeAllTransactions();
-      if (
-        this.lastIncludeAllTransactions === isIncludeAll ||
-        this.isLoadingTransactions()
-      ) {
+      const queryKey = JSON.stringify(this.transactionsQuery());
+      if (queryKey === this.loadedQueryKey) {
         return;
       }
 
-      this.loadTransactions();
+      untracked(() => {
+        this.loadTransactions();
+      });
+    });
+    inject(DestroyRef).onDestroy(() => {
+      this.transactionsSubscription?.unsubscribe();
     });
   }
 
@@ -242,8 +255,10 @@ export class CategoryCardComponent {
   readonly projectedValue = computed(() => {
     const item = this.item();
     const upcoming = this.upcomingRecurringTotal();
+    // Income is stored as a negative amount; progress counts what came in.
+    const actualSpent = item.isIncome ? Math.abs(item.spent) : item.spent;
     const projectedRatio = item.budgetAmount
-      ? Math.min(1, Math.max(0, (item.spent + upcoming) / item.budgetAmount))
+      ? Math.min(1, Math.max(0, (actualSpent + upcoming) / item.budgetAmount))
       : 0;
     return toPercent(projectedRatio);
   });
@@ -258,19 +273,22 @@ export class CategoryCardComponent {
   }
 
   private loadTransactions(): void {
-    const isIncludeAll = this.includeAllTransactions();
-    this.lastIncludeAllTransactions = isIncludeAll;
+    const query = this.transactionsQuery();
+    this.loadedQueryKey = JSON.stringify(query);
 
+    // A response for an earlier period must not replace this one.
+    this.transactionsSubscription?.unsubscribe();
+    this.transactions.set([]);
     this.isLoadingTransactions.set(true);
     this.transactionsLoadError.set(false);
 
-    this.lunchMoneyService
+    this.transactionsSubscription = this.lunchMoneyService
       .getCategoryTransactions(
-        this.item().categoryId,
-        this.startDate(),
-        this.endDate(),
+        query.categoryId,
+        query.startDate,
+        query.endDate,
         {
-          includeAllTransactions: isIncludeAll,
+          includeAllTransactions: query.includeAllTransactions,
         }
       )
       .subscribe({

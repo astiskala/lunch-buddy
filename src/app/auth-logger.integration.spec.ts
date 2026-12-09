@@ -43,17 +43,28 @@ describe('AuthService + LoggerService (integration)', () => {
     expect(loggerService).toBeTruthy();
   });
 
-  it('stores and retrieves an API key across the service boundary', async () => {
+  // jsdom has no IndexedDB, so this covers an earlier version's API key
+  // staying in localStorage when it cannot be moved.
+  it('keeps a saved API key working when IndexedDB is unavailable', async () => {
     const key = 'integration-test-key-xyz';
-    authService.setApiKey(key);
-    expect(authService.getApiKey()).toBe(key);
-    expect(await authService.isConnected()).toBe(true);
-  });
+    localStorage.setItem('lunchbuddy_api_key', key);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: BackgroundSyncService, useClass: MockBackgroundSyncService },
+      ],
+    });
+    const service = TestBed.inject(AuthService);
 
-  it('clears the API key and persists the cleared state', async () => {
-    authService.setApiKey('integration-test-key-xyz');
-    await authService.disconnect();
-    expect(authService.getApiKey()).toBeNull();
-    expect(await authService.isConnected()).toBe(false);
+    expect(await service.isConnected()).toBe(true);
+    expect(service.getApiKey()).toBe(key);
+    expect(localStorage.getItem('lunchbuddy_api_key')).toBe(key);
+
+    await service.disconnect();
+
+    expect(service.getApiKey()).toBeNull();
+    expect(await service.isConnected()).toBe(false);
+    expect(localStorage.getItem('lunchbuddy_api_key')).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { Injectable, inject, signal, computed } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Observable, of, switchMap, catchError, map } from 'rxjs';
+import { Observable, Subscription, of, switchMap, catchError, map } from 'rxjs';
 import { LunchMoneyService } from '../../core/services/lunchmoney.service';
 import {
   Transaction,
@@ -126,6 +126,9 @@ export class BudgetService {
 
   // Data state.
   protected readonly budgetData = signal<BudgetProgress[]>([]);
+  // As loaded, before recurring items adjust it; recomputing starts here so
+  // values from an earlier recompute never carry over.
+  private loadedBudgetData: BudgetProgress[] = [];
   protected readonly recurringExpenses = signal<RecurringExpense[]>([]);
   protected readonly isLoading = signal(true);
   protected readonly isRecurringLoading = signal(false);
@@ -243,7 +246,7 @@ export class BudgetService {
     let income = 0;
 
     for (const [categoryId, instances] of recurring.assigned) {
-      const pending = filterPendingInstances(instances, {
+      const pending = filterUnpaidInstances(instances, {
         referenceDate,
         windowRange,
       });
@@ -291,8 +294,15 @@ export class BudgetService {
     return { spent, budget, upcoming: this.upcomingByType().income };
   });
 
+  // In-flight loads, cancelled when a newer load starts so a slow response
+  // for an earlier period cannot overwrite the current one.
+  private budgetSubscription: Subscription | undefined;
+  private recurringSubscription: Subscription | undefined;
+
   constructor() {
-    this.restoreSavedCustomPeriod();
+    // Start from the calendar month so every app load asks Lunch Money
+    // whether the budget still uses custom periods. A saved custom period is
+    // applied only if it does.
     this.loadBudgetData();
     this.loadRecurringExpenses();
     this.syncBackgroundPreferences();
@@ -372,7 +382,8 @@ export class BudgetService {
       offset: new Date().getTimezoneOffset(),
     });
 
-    this.lunchMoneyService
+    this.budgetSubscription?.unsubscribe();
+    this.budgetSubscription = this.lunchMoneyService
       .getBudgetSummary(startDate, endDate)
       .pipe(
         switchMap((result: BudgetSummaryResult) => {
@@ -400,6 +411,7 @@ export class BudgetService {
               periodMode: this.periodMode(),
             }
           );
+          this.loadedBudgetData = progress;
           this.budgetData.set(progress);
           this.recomputeBudgetStatuses();
           this.isLoading.set(false);
@@ -441,7 +453,8 @@ export class BudgetService {
   loadRecurringExpenses(): void {
     this.isRecurringLoading.set(true);
 
-    this.lunchMoneyService
+    this.recurringSubscription?.unsubscribe();
+    this.recurringSubscription = this.lunchMoneyService
       .getRecurringExpenses(this.startDate(), this.endDate())
       .subscribe({
         next: (expenses: RecurringExpense[]) => {
@@ -785,7 +798,7 @@ export class BudgetService {
   }
 
   private recomputeBudgetStatuses(): void {
-    const items = this.budgetData();
+    const items = this.loadedBudgetData;
     if (items.length === 0) {
       return;
     }
@@ -797,10 +810,10 @@ export class BudgetService {
 
     const updated = items.map(item => {
       const instances = assigned.get(item.categoryId) ?? [];
-      const filteredInstances = filterPendingInstances(instances, {
+      const filteredInstances = filterUnpaidInstances(instances, {
         referenceDate,
         windowRange: windowRange ?? undefined,
-      }).filter(instance => !hasFoundTransactionForOccurrence(instance));
+      });
 
       let upcomingTotal = 0;
       for (const instance of filteredInstances) {
@@ -895,15 +908,15 @@ export class BudgetService {
     }
   }
 
-  private restoreSavedCustomPeriod(): void {
-    const saved = this.loadCustomPeriod();
-    if (!saved) {
+  private removeCustomPeriod(): void {
+    if (typeof localStorage === 'undefined') {
       return;
     }
-    this.periodMode.set('non-aligned');
-    this.startDate.set(saved.start);
-    this.endDate.set(saved.end);
-    this.monthProgressRatio.set(getPeriodProgress(saved.start, saved.end));
+    try {
+      localStorage.removeItem(CUSTOM_PERIOD_KEY);
+    } catch (error: unknown) {
+      this.logger.error('Failed to remove custom period', error);
+    }
   }
 
   private canUseNavigator(): boolean {
@@ -930,6 +943,8 @@ export class BudgetService {
         this.monthProgressRatio.set(
           getPeriodProgress(savedPeriod.start, savedPeriod.end)
         );
+        // Recurring items were requested for the calendar month.
+        this.loadRecurringExpenses();
         return this.lunchMoneyService
           .getBudgetSummary(savedPeriod.start, savedPeriod.end)
           .pipe(
@@ -945,6 +960,10 @@ export class BudgetService {
       this.nonAlignedPeriodRequired.set(true);
       return null;
     }
+
+    // The budget follows calendar months again, so a saved custom period no
+    // longer applies.
+    this.removeCustomPeriod();
 
     if (result.periods.length > 1) {
       const currentIndex = this.resolveActivePeriodIndex(result.periods);
@@ -1294,3 +1313,16 @@ export class BudgetService {
     );
   }
 }
+
+/**
+ * Pending recurring instances without a matching transaction. Paid instances
+ * are already counted in spending, so counting them as upcoming would add
+ * them twice.
+ */
+const filterUnpaidInstances = (
+  instances: RecurringInstance[],
+  options: Parameters<typeof filterPendingInstances>[1]
+): RecurringInstance[] =>
+  filterPendingInstances(instances, options).filter(
+    instance => !hasFoundTransactionForOccurrence(instance)
+  );

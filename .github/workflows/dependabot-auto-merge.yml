@@ -35,11 +35,15 @@ jobs:
         run: |
           set -euo pipefail
           prs=$(gh pr list --base main --author 'app/dependabot' --state open --limit 100 --json number --jq '.[].number')
+          failed=0
           for pr in $prs; do
             # A prior merge may have changed the base or triggered a rebase.
             data=$(gh pr view "$pr" --json author,isDraft,isCrossRepository,baseRefName,headRefName,headRefOid,mergeStateStatus,changedFiles,files,statusCheckRollup)
             sha=$(jq -r -f .github/dependabot-merge.jq <<<"$data")
-            if [[ -n "$sha" ]]; then
-              gh pr merge "$pr" --squash --match-head-commit "$sha"
+            # One failed merge must not stop the remaining PRs from merging.
+            if [[ -n "$sha" ]] && ! gh pr merge "$pr" --squash --match-head-commit "$sha"; then
+              echo "::warning::Could not merge Dependabot PR #$pr"
+              failed=1
             fi
           done
+          exit "$failed"

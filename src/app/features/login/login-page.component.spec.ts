@@ -67,4 +67,40 @@ describe('LoginPageComponent', () => {
       nativeElement.querySelector('[role="alert"]')?.textContent.trim()
     ).toBe('We could not reach Lunch Money. Please try again.');
   });
+
+  describe('returning from Lunch Money with the Back button', () => {
+    const startRedirect = async () => {
+      oauthService.startAuthorization.mockReturnValue(
+        createDeferred<undefined>().promise
+      );
+      signInButton().click();
+      await fixture.whenStable();
+      expect(signInButton().disabled).toBe(true);
+    };
+
+    it('re-enables the button when the page is restored from the cache', async () => {
+      await startRedirect();
+
+      globalThis.dispatchEvent(
+        new PageTransitionEvent('pageshow', { persisted: true })
+      );
+      await fixture.whenStable();
+
+      expect(signInButton().disabled).toBe(false);
+      expect(signInButton().textContent.trim()).toBe(
+        'Sign in with Lunch Money'
+      );
+    });
+
+    it('ignores a normal page load', async () => {
+      await startRedirect();
+
+      globalThis.dispatchEvent(
+        new PageTransitionEvent('pageshow', { persisted: false })
+      );
+      await fixture.whenStable();
+
+      expect(signInButton().disabled).toBe(true);
+    });
+  });
 });

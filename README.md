@@ -101,9 +101,15 @@ DIAGNOSTICS_ADMIN_TOKEN=your_secret node tools/fetch-logs.mjs <supportCode>
 
 Lunch Buddy signs in with Lunch Money OAuth as a public client: authorization
 code with PKCE (`S256`), exchanged in the browser with no client secret. The
-access and refresh tokens are stored in browser `localStorage`. Refresh tokens
-rotate on every use, so refreshes are serialized across tabs with a Web Lock.
-Disconnecting revokes the grant.
+access and refresh tokens are stored in IndexedDB, where the service worker
+can also refresh them for daily budget notifications. Refresh tokens rotate on
+every use, so tabs and the service worker refresh only while holding a Web
+Lock. Disconnecting revokes the grant.
+
+Earlier versions signed in with an API key kept in `localStorage`. On first
+load, the app moves that key to IndexedDB and then deletes the old copy, so
+existing users stay signed in. If IndexedDB is unavailable, the key keeps
+working from `localStorage`. Signing out and back in switches to OAuth.
 
 The OAuth client accepts these redirect URIs:
 
