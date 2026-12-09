@@ -44,9 +44,14 @@ export class AuthCallbackComponent implements OnInit {
     // Read the query directly and never log it: it carries the code.
     const query = new URLSearchParams(globalThis.location.search);
 
+    // Only undo what this callback stored: a forged or stale callback must
+    // not sign out a connection that already exists.
+    let storedTokens = false;
+
     try {
       const tokens = await this.oauthService.completeAuthorization(query);
       this.authService.setOAuthTokens(tokens);
+      storedTokens = true;
 
       const user = await firstValueFrom(this.lunchmoneyService.getUser());
       this.authService.setOAuthIdentity(user.id, user.account_id);
@@ -57,7 +62,7 @@ export class AuthCallbackComponent implements OnInit {
       this.logger.warn('AuthCallbackComponent: OAuth sign-in failed', {
         code,
       });
-      if (this.authService.getAuthMethod() === 'oauth') {
+      if (storedTokens) {
         await this.authService.disconnect();
       }
       this.errorMessage.set(ERROR_MESSAGES[code] ?? DEFAULT_ERROR_MESSAGE);

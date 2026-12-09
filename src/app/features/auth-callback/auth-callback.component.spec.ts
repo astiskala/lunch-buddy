@@ -19,7 +19,6 @@ describe('AuthCallbackComponent', () => {
   let authService: {
     setOAuthTokens: ReturnType<typeof vi.fn>;
     setOAuthIdentity: ReturnType<typeof vi.fn>;
-    getAuthMethod: ReturnType<typeof vi.fn>;
     disconnect: ReturnType<typeof vi.fn>;
   };
   let lunchmoneyService: { getUser: ReturnType<typeof vi.fn> };
@@ -52,7 +51,6 @@ describe('AuthCallbackComponent', () => {
     authService = {
       setOAuthTokens: vi.fn(),
       setOAuthIdentity: vi.fn(),
-      getAuthMethod: vi.fn().mockReturnValue('oauth'),
       disconnect: vi.fn().mockResolvedValue(undefined),
     };
     lunchmoneyService = {
@@ -72,7 +70,6 @@ describe('AuthCallbackComponent', () => {
     oauthService.completeAuthorization.mockRejectedValue(
       new OAuthError('access_denied', true)
     );
-    authService.getAuthMethod.mockReturnValue(null);
 
     const { element } = await render();
 
@@ -93,5 +90,17 @@ describe('AuthCallbackComponent', () => {
       replaceUrl: true,
     });
     expect(element.textContent).toContain('We could not connect');
+  });
+
+  it('does not sign out an existing connection on a forged callback', async () => {
+    oauthService.completeAuthorization.mockRejectedValue(
+      new OAuthError('invalid_state', true)
+    );
+
+    const { element } = await render();
+
+    expect(authService.setOAuthTokens).not.toHaveBeenCalled();
+    expect(authService.disconnect).not.toHaveBeenCalled();
+    expect(element.textContent).toContain('expired or was already used');
   });
 });
