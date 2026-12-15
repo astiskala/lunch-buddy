@@ -12,6 +12,15 @@
     </div>
 
     <div class="dialog-content">
+      @if (authorizedBudget(); as budget) {
+        <div class="setting-section setting-header">
+          <div class="setting-info">
+            <h3>Authorized budget</h3>
+            <p class="authorized-budget" aria-live="polite">{{ budget }}</p>
+          </div>
+        </div>
+      }
+
       <!-- Transactions Filter -->
       <div class="setting-section">
         <div class="setting-header">

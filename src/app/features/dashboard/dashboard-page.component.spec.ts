@@ -7,7 +7,7 @@ import {
 import { By } from '@angular/platform-browser';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { LunchMoneyService } from '../../core/services/lunchmoney.service';
 import { OfflineService } from '../../core/services/offline.service';
 import { CategoryProgressListComponent } from './category-progress-list.component';
@@ -78,6 +78,7 @@ describe('DashboardPageComponent - Unit Tests', () => {
   it('should create component with mocked dependencies', () => {
     TestBed.configureTestingModule({
       providers: [
+        provideHttpClient(),
         { provide: BudgetService, useValue: mockBudgetService },
         { provide: AuthService, useValue: mockAuthService },
         { provide: Router, useValue: mockRouter },
@@ -136,6 +137,7 @@ describe('DashboardPageComponent - settings dialog category source', () => {
 
     TestBed.configureTestingModule({
       providers: [
+        provideHttpClient(),
         provideZonelessChangeDetection(),
         { provide: BudgetService, useValue: budgetStub },
         { provide: AuthService, useValue: { disconnect: () => {} } },
@@ -278,6 +280,7 @@ describe('DashboardPageComponent - state and branch behavior', () => {
 
     TestBed.configureTestingModule({
       providers: [
+        provideHttpClient(),
         provideZonelessChangeDetection(),
         { provide: BudgetService, useValue: budgetStub },
         { provide: AuthService, useValue: authStub },
@@ -513,7 +516,14 @@ describe('DashboardPageComponent - state and branch behavior', () => {
     const render = (configure?: (stub: BudgetServiceStateStub) => void) => {
       const budgetStub = createBudgetStub();
       configure?.(budgetStub);
-      const authStub = { disconnect: vi.fn().mockResolvedValue(undefined) };
+      const getUser = vi.fn(() =>
+        of({ budget_name: 'Household', account_id: 2 })
+      );
+      const authStub = {
+        getAuthMethod: vi.fn(() => 'api-key'),
+        getConnectionIdSignal: () => signal('oauth:1:2'),
+        disconnect: vi.fn().mockResolvedValue(undefined),
+      };
       const routerStub = { navigate: vi.fn().mockResolvedValue(true) };
       TestBed.configureTestingModule({
         providers: [
@@ -526,6 +536,7 @@ describe('DashboardPageComponent - state and branch behavior', () => {
           {
             provide: LunchMoneyService,
             useValue: {
+              getUser,
               getCategoryTransactions: () =>
                 of({ transactions: [], has_more: false }),
             },
@@ -546,7 +557,7 @@ describe('DashboardPageComponent - state and branch behavior', () => {
       const fixture = TestBed.createComponent(DashboardPageComponent);
       fixture.detectChanges();
       const host = fixture.nativeElement as HTMLElement;
-      return { budgetStub, authStub, routerStub, fixture, host };
+      return { budgetStub, authStub, routerStub, fixture, host, getUser };
     };
 
     const buttonWithText = (host: HTMLElement, text: string) => {
@@ -615,6 +626,36 @@ describe('DashboardPageComponent - state and branch behavior', () => {
       await Promise.resolve();
       expect(authStub.disconnect).toHaveBeenCalled();
       expect(routerStub.navigate).toHaveBeenCalledWith(['/login']);
+    });
+
+    it('loads the authorized budget when OAuth settings open', async () => {
+      const { host, fixture, authStub, getUser } = render();
+      authStub.getAuthMethod.mockReturnValue('oauth');
+      expect(getUser).not.toHaveBeenCalled();
+      fixture.componentInstance.openPreferencesDialog();
+      await fixture.whenStable();
+      expect(host.querySelector('.authorized-budget')?.textContent).toContain(
+        'Household'
+      );
+    });
+
+    it('keeps settings available when the OAuth lookup fails', async () => {
+      const { host, fixture, authStub, getUser } = render();
+      authStub.getAuthMethod.mockReturnValue('oauth');
+      getUser.mockReturnValueOnce(throwError(() => new Error('Offline')));
+      fixture.componentInstance.openPreferencesDialog();
+      await fixture.whenStable();
+      expect(host.querySelector('.authorized-budget')?.textContent).toContain(
+        'Budget unavailable'
+      );
+    });
+
+    it('skips the budget lookup for API keys', async () => {
+      const { host, fixture, getUser } = render();
+      fixture.componentInstance.openPreferencesDialog();
+      await fixture.whenStable();
+      expect(getUser).not.toHaveBeenCalled();
+      expect(host.querySelector('.authorized-budget')).toBeNull();
     });
 
     it('wires the header actions', () => {

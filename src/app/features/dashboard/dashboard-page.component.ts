@@ -16,6 +16,8 @@ import {
   BudgetService,
   CategoryPreferences,
 } from '../../shared/services/budget.service';
+import { rxResource } from '@angular/core/rxjs-interop';
+import { LunchMoneyService } from '../../core/services/lunchmoney.service';
 import { AuthService } from '../../core/services/auth.service';
 import { BudgetProgress } from '../../core/models/lunchmoney.types';
 import { CategoryProgressListComponent } from './category-progress-list.component';
@@ -60,6 +62,26 @@ export class DashboardPageComponent {
   protected readonly showHidden = signal(false);
   protected readonly showPreferencesDialog = signal(false);
   protected readonly showCustomPeriodDialog = signal(false);
+
+  private readonly lunchMoney = inject(LunchMoneyService);
+  private readonly authorizedUser = rxResource({
+    params: () =>
+      this.showPreferencesDialog() &&
+      this.authService.getAuthMethod() === 'oauth'
+        ? this.authService.getConnectionIdSignal()()
+        : undefined,
+    stream: () => this.lunchMoney.getUser(),
+  });
+  protected readonly authorizedBudget = computed(() => {
+    const user = this.authorizedUser;
+    if (user.status() === 'idle') return null;
+    if (user.isLoading()) return 'Loading…';
+    if (!user.hasValue()) return 'Budget unavailable';
+    return (
+      user.value().budget_name.trim() ||
+      `Account #${String(user.value().account_id)}`
+    );
+  });
 
   // Signals provided by the budget service.
   protected readonly isLoading = this.budgetService.getIsLoading;

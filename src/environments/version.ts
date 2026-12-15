@@ -1,3 +1,3 @@
 export const version = {
-  version: '1.21.11',
+  version: '1.22.0',
 };

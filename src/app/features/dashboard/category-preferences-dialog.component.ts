@@ -70,6 +70,7 @@ export class CategoryPreferencesDialogComponent implements OnDestroy {
   readonly dialogElement =
     viewChild.required<ElementRef<HTMLDialogElement>>('dialogElement');
   readonly version = this.versionService.getVersion();
+  readonly authorizedBudget = input<string | null>(null);
   readonly open = input.required<boolean>();
   readonly items = input.required<BudgetProgress[]>();
   readonly hiddenItems = input.required<BudgetProgress[]>();
