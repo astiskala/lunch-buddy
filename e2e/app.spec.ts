@@ -268,22 +268,20 @@ test.describe('Dashboard', () => {
     await page.getByRole('button', { name: 'Open settings' }).click();
     const dialog = page.getByRole('dialog', { name: 'Settings' });
     await expect(dialog.getByText('Household', { exact: true })).toBeVisible();
-    const gaps = await dialog.locator('.setting-header').evaluateAll(rows => {
-      const [account, pending, grouped, notifications] = rows.map(row =>
-        row.getBoundingClientRect()
-      );
-      if (!account || !pending || !grouped || !notifications) {
-        throw new Error('Expected the account and three settings rows');
-      }
-      return {
-        account: pending.top - account.bottom,
-        pending: grouped.top - pending.bottom,
-        grouped: notifications.top - grouped.bottom,
-      };
-    });
-    expect(gaps.account).toBeGreaterThan(0);
-    expect(gaps.account).toBeCloseTo(gaps.pending, 0);
-    expect(gaps.pending).toBeCloseTo(gaps.grouped, 0);
+    const rows = dialog.locator('.setting-header');
+    const [account, pending, grouped, notifications] = await Promise.all([
+      rows.nth(0).boundingBox(),
+      rows.nth(1).boundingBox(),
+      rows.nth(2).boundingBox(),
+      rows.nth(3).boundingBox(),
+    ]);
+    if (!account || !pending || !grouped || !notifications) {
+      throw new Error('Expected the account and three settings rows');
+    }
+    const gap = pending.y - account.y - account.height;
+    expect(gap).toBeGreaterThan(0);
+    expect(grouped.y - pending.y - pending.height).toBeCloseTo(gap, 0);
+    expect(notifications.y - grouped.y - grouped.height).toBeCloseTo(gap, 0);
     const toggle = dialog.getByRole('checkbox', {
       name: 'Hide grouped categories',
     });
