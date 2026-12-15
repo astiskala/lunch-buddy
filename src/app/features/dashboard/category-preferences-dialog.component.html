@@ -26,40 +26,39 @@
 
       <!-- Transactions Filter -->
       <div class="setting-section">
-        <div class="setting-header">
-          <label
-            class="toggle-container"
-            aria-label="Include pending transactions">
+        <label class="setting-header" aria-label="Include pending transactions">
+          <span class="toggle-container">
             <input
               type="checkbox"
               [checked]="includeAllTransactions()"
               (change)="handleIncludeAllTransactionsChange($event)" />
             <span class="toggle-slider"></span>
-          </label>
-          <div class="setting-info">
-            <h3>Include pending transactions</h3>
-            <p>Show uncleared transactions when viewing category activity.</p>
-          </div>
-        </div>
+          </span>
+          <span class="setting-info">
+            <span class="setting-title">Include pending transactions</span>
+            <span class="setting-description"
+              >Show uncleared transactions when viewing category activity.</span
+            >
+          </span></label
+        >
       </div>
 
       <div class="setting-section">
-        <div class="setting-header">
-          <label class="toggle-container" aria-label="Hide grouped categories">
+        <label class="setting-header" aria-label="Hide grouped categories">
+          <span class="toggle-container">
             <input
               type="checkbox"
               [checked]="hideGroupedCategories()"
               (change)="handleHideGroupedCategoriesChange($event)" />
             <span class="toggle-slider"></span>
-          </label>
-          <div class="setting-info">
-            <h3>Hide grouped categories</h3>
-            <p>
-              Show parent category groups instead of leaf categories when a
-              group exists.
-            </p>
-          </div>
-        </div>
+          </span>
+          <span class="setting-info">
+            <span class="setting-title">Hide grouped categories</span>
+            <span class="setting-description">
+              Show parent groups instead of individual categories.
+            </span>
+          </span></label
+        >
       </div>
 
       @if (showCustomPeriodSetting()) {
@@ -86,22 +85,22 @@
 
       <!-- Notifications -->
       <div class="setting-section">
-        <div class="setting-header">
-          <label class="toggle-container" aria-label="Push notifications">
+        <label class="setting-header" aria-label="Push notifications">
+          <span class="toggle-container">
             <input
               type="checkbox"
               [checked]="notificationsEnabled()"
               (change)="handleNotificationsChange($event)" />
             <span class="toggle-slider"></span>
-          </label>
-          <div class="setting-info">
-            <h3>Push notifications</h3>
-            <p>
+          </span>
+          <span class="setting-info">
+            <span class="setting-title">Push notifications</span>
+            <span class="setting-description">
               Get notified when a category is at risk or goes over budget
               (requires browser permission).
-            </p>
-          </div>
-        </div>
+            </span>
+          </span></label
+        >
         @if (notificationError(); as notificationError) {
           <div class="notification-error" role="alert">
             <mat-icon fontIcon="warning"></mat-icon>
@@ -132,7 +131,9 @@
           type="button"
           class="section-toggle"
           [attr.aria-expanded]="visibleCategoriesExpanded()"
-          aria-controls="visible-categories-list"
+          [attr.aria-controls]="
+            visibleCategoriesExpanded() ? 'visible-categories-list' : null
+          "
           (click)="toggleVisibleCategoriesSection()">
           <div class="section-title">
             <h3>Category settings ({{ visibleCategories().length }})</h3>
@@ -207,7 +208,7 @@
         <div class="setting-section">
           <div class="section-title">
             <h3>Hidden categories ({{ hiddenCategories().length }})</h3>
-            <p>Click to show again on your dashboard.</p>
+            <p>Select the eye icon to show a category on your dashboard.</p>
           </div>
           <div class="category-list">
             @for (category of hiddenCategories(); track category.categoryId) {
@@ -238,21 +239,21 @@
       <!-- Diagnostics Section -->
       <div class="divider"></div>
       <div class="setting-section diagnostics-section">
-        <div class="setting-header">
-          <label
-            class="toggle-container"
-            aria-label="Enable diagnostic logging">
+        <label class="setting-header" aria-label="Enable diagnostic logging">
+          <span class="toggle-container">
             <input
               type="checkbox"
               [checked]="diagnostics.isEnabled()"
               (change)="toggleDiagnostics($event)" />
             <span class="toggle-slider"></span>
-          </label>
-          <div class="setting-info">
-            <h3>Diagnostic logging</h3>
-            <p>Help troubleshoot issues by capturing technical app logs.</p>
-          </div>
-        </div>
+          </span>
+          <span class="setting-info">
+            <span class="setting-title">Diagnostic logging</span>
+            <span class="setting-description"
+              >Help troubleshoot issues by capturing technical app logs.</span
+            >
+          </span></label
+        >
 
         @if (diagnostics.isEnabled() && diagnostics.session(); as session) {
           <div class="diagnostics-controls">

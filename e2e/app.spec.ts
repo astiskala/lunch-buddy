@@ -225,6 +225,78 @@ test.describe('Dashboard', () => {
     expect(focusedElementsCount).toBeGreaterThan(0);
   });
 
+  test('keeps OAuth details and settings evenly spaced and accessible', async ({
+    page,
+  }) => {
+    await page.route('**/v2/me**', route =>
+      route.fulfill({
+        json: {
+          name: 'Alex',
+          email: 'alex.with.a.long.email.address@example.com',
+          budget_name: 'Household',
+          account_id: 2,
+        },
+      })
+    );
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const request = indexedDB.open('lunchbuddy-background');
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            const db = request.result;
+            const tx = db.transaction('config', 'readwrite');
+            const store = tx.objectStore('config');
+            store.delete('apiKey');
+            store.put(
+              {
+                userId: 1,
+                accountId: 2,
+                accessToken: 'test-oauth',
+                expiresAt: Date.now() + 3600000,
+                updatedAt: Date.now(),
+              },
+              'oauth'
+            );
+            tx.oncomplete = () => resolve();
+            tx.onabort = () => reject(tx.error);
+            db.close();
+          };
+        })
+    );
+    await page.reload();
+    await page.getByRole('button', { name: 'Open settings' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    await expect(dialog.getByText('Household', { exact: true })).toBeVisible();
+    const gaps = await dialog.locator('.setting-header').evaluateAll(rows => {
+      const [account, pending, grouped, notifications] = rows.map(row =>
+        row.getBoundingClientRect()
+      );
+      if (!account || !pending || !grouped || !notifications) {
+        throw new Error('Expected the account and three settings rows');
+      }
+      return {
+        account: pending.top - account.bottom,
+        pending: grouped.top - pending.bottom,
+        grouped: notifications.top - grouped.bottom,
+      };
+    });
+    expect(gaps.account).toBeGreaterThan(0);
+    expect(gaps.account).toBeCloseTo(gaps.pending, 0);
+    expect(gaps.pending).toBeCloseTo(gaps.grouped, 0);
+    const toggle = dialog.getByRole('checkbox', {
+      name: 'Hide grouped categories',
+    });
+    await dialog.getByText('Hide grouped categories', { exact: true }).click();
+    await expect(toggle).toBeChecked();
+    await toggle.press('Space');
+    await expect(toggle).not.toBeChecked();
+    const scan = await new AxeBuilder({ page })
+      .include('dialog[open]')
+      .analyze();
+    expect(scan.violations).toEqual([]);
+  });
+
   test('should display settings dialog when requested', async ({ page }) => {
     await page.goto('/dashboard');
 
