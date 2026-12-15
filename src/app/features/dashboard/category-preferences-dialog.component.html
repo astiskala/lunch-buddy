@@ -14,9 +14,12 @@
     <div class="dialog-content">
       @if (authorizedBudget(); as budget) {
         <div class="setting-section setting-header">
-          <div class="setting-info">
+          <div class="setting-info authorization" aria-live="polite">
             <h3>Authorized budget</h3>
-            <p class="authorized-budget" aria-live="polite">{{ budget }}</p>
+            <p class="authorized-budget">{{ budget }}</p>
+            @if (authorizedIdentity(); as identity) {
+              <p class="authorized-identity">Signed in as {{ identity }}</p>
+            }
           </div>
         </div>
       }

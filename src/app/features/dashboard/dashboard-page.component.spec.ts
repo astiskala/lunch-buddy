@@ -517,7 +517,12 @@ describe('DashboardPageComponent - state and branch behavior', () => {
       const budgetStub = createBudgetStub();
       configure?.(budgetStub);
       const getUser = vi.fn(() =>
-        of({ budget_name: 'Household', account_id: 2 })
+        of({
+          budget_name: 'Household',
+          account_id: 2,
+          name: 'Alex',
+          email: 'alex@example.com',
+        })
       );
       const authStub = {
         getAuthMethod: vi.fn(() => 'api-key'),
@@ -637,6 +642,28 @@ describe('DashboardPageComponent - state and branch behavior', () => {
       expect(host.querySelector('.authorized-budget')?.textContent).toContain(
         'Household'
       );
+      expect(host.querySelector('.authorized-identity')?.textContent).toContain(
+        'Signed in as Alex (alex@example.com)'
+      );
+      expect(getUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows just the email when the account has no display name', async () => {
+      const { host, fixture, authStub, getUser } = render();
+      authStub.getAuthMethod.mockReturnValue('oauth');
+      getUser.mockReturnValueOnce(
+        of({
+          budget_name: 'Personal',
+          account_id: 3,
+          name: '',
+          email: 'alex@example.com',
+        })
+      );
+      fixture.componentInstance.openPreferencesDialog();
+      await fixture.whenStable();
+      expect(
+        host.querySelector('.authorized-identity')?.textContent.trim()
+      ).toBe('Signed in as alex@example.com');
     });
 
     it('keeps settings available when the OAuth lookup fails', async () => {
@@ -656,6 +683,7 @@ describe('DashboardPageComponent - state and branch behavior', () => {
       await fixture.whenStable();
       expect(getUser).not.toHaveBeenCalled();
       expect(host.querySelector('.authorized-budget')).toBeNull();
+      expect(host.querySelector('.authorized-identity')).toBeNull();
     });
 
     it('wires the header actions', () => {

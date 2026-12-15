@@ -72,6 +72,12 @@ export class DashboardPageComponent {
         : undefined,
     stream: () => this.lunchMoney.getUser(),
   });
+  protected readonly authorizedIdentity = computed(() => {
+    if (!this.authorizedUser.hasValue()) return null;
+    const { name, email } = this.authorizedUser.value();
+    return name?.trim() ? `${name.trim()} (${email})` : email;
+  });
+
   protected readonly authorizedBudget = computed(() => {
     const user = this.authorizedUser;
     if (user.status() === 'idle') return null;
