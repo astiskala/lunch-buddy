@@ -269,7 +269,6 @@ export class OAuthService {
     return {
       accessToken: response.access_token,
       // Null, unlike undefined, survives the JSON round trip into storage.
-      // eslint-disable-next-line unicorn/no-null
       refreshToken: response.refresh_token ?? null,
       expiresAt:
         Number.isFinite(expiresIn) && expiresIn > 0

@@ -124,7 +124,7 @@ export class LunchMoneyService {
     // Set category_id for specific categories.
     // For uncategorized (null), filter client-side after fetching.
     if (categoryId !== null) {
-      parameters = parameters.set('category_id', categoryId.toString());
+      parameters = parameters.set('category_id', String(categoryId));
     }
 
     const isIncludeAll = options?.includeAllTransactions ?? true;

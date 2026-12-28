@@ -38,8 +38,8 @@ real user data.
 
 ## Dependency Management
 
-- Use `npm ci` (enforced by CI) to install dependencies deterministically.
-- Run `npm audit` (or `npm audit --production`) before releases and address
+- Use `pnpm install --frozen-lockfile` (enforced by CI) to install dependencies deterministically.
+- Run `pnpm audit` (or `pnpm audit --prod`) before releases and address
   high/critical findings promptly.
 - Keep Angular, RxJS, and tooling aligned with the versions declared in
   `package.json`. Breaking security fixes may require major upgrades—plan
@@ -49,11 +49,11 @@ real user data.
 
 ## Secure Development Practices
 
-- Run `npm run lint:check` and `npm test` before submitting pull requests. CI
+- Run `pnpm run lint` and `pnpm test` before submitting pull requests. CI
   blocks merges on lint/test failures.
 - Never commit real Lunch Money API keys. Use the `NG_APP_` environment
   variables and the generated `src/environments/runtime-env.generated.ts`
-  (regenerated via `npm run generate:env`) to keep secrets out of VCS.
+  (regenerated via `pnpm run generate:env`) to keep secrets out of VCS.
 - When adding third-party libraries, prefer well-maintained packages with clear
   security guidance; document any new network destinations in the CSP.
 

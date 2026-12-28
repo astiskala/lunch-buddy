@@ -1,7 +1,7 @@
 {
   "framework": "angular",
-  "buildCommand": "npm run build",
-  "installCommand": "npm ci --ignore-scripts",
+  "buildCommand": "npx --yes pnpm@12.31.0 run build",
+  "installCommand": "npx --yes pnpm@12.31.0 install --frozen-lockfile --ignore-scripts",
   "ignoreCommand": "node tools/vercel-ignore-build.mjs",
   "outputDirectory": "dist/lunch-buddy/browser",
   "rewrites": [

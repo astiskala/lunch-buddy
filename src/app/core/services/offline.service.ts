@@ -50,7 +50,7 @@ export class OfflineService implements OnDestroy {
     try {
       // Use a cache-busting fetch to ensure the request reaches the server.
       const response = await fetch(
-        `${this.HEARTBEAT_URL}?t=${Date.now().toString()}`,
+        `${this.HEARTBEAT_URL}?t=${String(Date.now())}`,
         {
           method: 'HEAD',
           cache: 'no-store',

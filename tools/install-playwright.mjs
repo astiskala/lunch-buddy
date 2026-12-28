@@ -5,7 +5,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { accessSync, constants } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const skipExplicitly =
   ['1', 'true'].includes(
@@ -21,39 +21,15 @@ const isVercel = Boolean(process.env.VERCEL);
 const isLinux = process.platform === 'linux';
 const shouldInstallDeps = isLinux && !isVercel;
 
-// Vercel build images do not expose a stable npx path and do not need the
-// Playwright runtime, so skip installation entirely.
 if (isVercel) {
   console.log('Skipping Playwright browser download on Vercel builds.');
   process.exit(0);
 }
 
-// Resolve the absolute npx path to avoid PATH-related security issues.
-// Check common fixed installation paths without relying on PATH.
-// Prioritize standard Linux paths used by CI environments such as Vercel.
-const getNpxPath = () => {
-  const commonPaths = [
-    '/usr/bin/npx', // Standard Linux path (Vercel, most CI)
-    '/usr/local/bin/npx', // Common Linux alternative
-    '/opt/homebrew/bin/npx', // macOS Apple Silicon (Homebrew)
-  ];
-
-  for (const path of commonPaths) {
-    try {
-      accessSync(path, constants.X_OK);
-      return path;
-    } catch {
-      continue;
-    }
-  }
-
-  throw new Error('npx executable not found in common paths');
-};
-
-const npxPath = getNpxPath();
+const playwright = fileURLToPath(import.meta.resolve('@playwright/test/cli'));
 
 const runInstall = args =>
-  spawnSync(npxPath, ['playwright', ...args], {
+  spawnSync(process.execPath, [playwright, ...args], {
     stdio: 'inherit',
     shell: false,
   });

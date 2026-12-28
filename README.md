@@ -23,14 +23,14 @@ Lunch Buddy is an Angular PWA for tracking Lunch Money budget progress across th
 
 ### Prerequisites
 
-- Node.js `^26.13.0` (npm enforces this range during installation)
-- npm `10+`
+- Node.js `^26.13.0` (pnpm enforces this range during installation)
+- pnpm `12.31.0` (pinned in `package.json`). Install with `npm install --global pnpm@12.31.0`.
 
 ### Install and Run
 
 ```bash
-npm install
-npm start
+pnpm install
+pnpm start
 ```
 
 Dev server: http://localhost:4200
@@ -47,14 +47,14 @@ These are optional and can be provided with `NG_APP_*` keys:
 
 The issuer and OAuth API base can be overridden independently. Remove any
 preview overrides when switching a deployment to production. Values are baked
-into `src/environments/runtime-env.generated.ts` via `npm run generate:env`.
+into `src/environments/runtime-env.generated.ts` via `pnpm run generate:env`.
 
 ## Mock API Development
 
 ```bash
 export NG_APP_LUNCHMONEY_API_BASE=/v2
 export NG_APP_LUNCHMONEY_API_KEY=mock-api-key-12345
-npm start
+pnpm start
 ```
 
 Notes:
@@ -87,17 +87,17 @@ DIAGNOSTICS_ADMIN_TOKEN=your_secret node tools/fetch-logs.mjs <supportCode>
 
 ## Commands
 
-- `npm start` - Start dev server
-- `npm run build` - Build production assets
-- `npm test` - Run unit tests with coverage
-- `npm run test:watch` - Run unit tests in watch mode
-- `npm run test:e2e` - Run Playwright tests
-- `npm run test:integration` - Run integration tests
-- `npm run lint` - Run lint/style/format checks
-- `npm run lint:fix` - Auto-fix lint/style/format issues
-- `npm run typecheck` - Check application, unit and integration tests, Playwright, and serverless API types
-- `npm run mcp:check` - Smoke-test the diagnostics MCP server
-- `npm run generate:env` - Regenerate runtime env module
+- `pnpm start` - Start dev server
+- `pnpm run build` - Build production assets
+- `pnpm test` - Run unit tests with coverage
+- `pnpm run test:watch` - Run unit tests in watch mode
+- `pnpm run test:e2e` - Run Playwright tests
+- `pnpm run test:integration` - Run integration tests
+- `pnpm run lint` - Run lint/style/format checks
+- `pnpm run lint:fix` - Auto-fix lint/style/format issues
+- `pnpm run typecheck` - Check application, unit and integration tests, Playwright, and serverless API types
+- `pnpm run mcp:check` - Smoke-test the diagnostics MCP server
+- `pnpm run generate:env` - Regenerate runtime env module
 
 ## Sign-In and Credential Storage
 

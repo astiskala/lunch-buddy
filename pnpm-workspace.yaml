@@ -1,0 +1,18 @@
+engineStrict: true
+
+overrides:
+  'ajv@8.6.3': 8.20.0
+  'js-yaml@4.1.1': 4.3.3
+  'minimatch@10.1.1': 10.2.6
+  'path-to-regexp@6.1.0': 6.3.0
+  'path-to-regexp@8.3.0': 8.4.2
+  'semver@7.5.4': 7.8.6
+  'smol-toml@1.5.2': 1.9.1
+  'tar': 8.2.3
+  'undici@5.28.4': 6.29.2
+
+allowBuilds:
+  '@parcel/watcher': true
+  esbuild: true
+  lmdb: true
+  msgpackr-extract: true

@@ -189,7 +189,7 @@ const shiftMonthStart = (monthStart: string, monthDelta: number): string => {
   const month = Number(monthText);
   const shifted = new Date(year, month - 1 + monthDelta, 1);
   const shiftedMonth = String(shifted.getMonth() + 1).padStart(2, '0');
-  return `${shifted.getFullYear().toString()}-${shiftedMonth}-01`;
+  return `${String(shifted.getFullYear())}-${shiftedMonth}-01`;
 };
 
 interface LoggerSpies {

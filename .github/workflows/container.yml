@@ -12,7 +12,8 @@ on:
       - '.containerignore'
       - '.github/workflows/container.yml'
       - 'package.json'
-      - 'package-lock.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - 'src/**'
       - 'angular.json'
   pull_request:
@@ -24,7 +25,8 @@ on:
       - '.containerignore'
       - '.github/workflows/container.yml'
       - 'package.json'
-      - 'package-lock.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - 'src/**'
       - 'angular.json'
 

@@ -10,7 +10,7 @@ export const buildTransactionDeepLink = (
   input: BuildTransactionDeepLinkInput
 ): string => {
   const parameters = new URLSearchParams();
-  parameters.set('transaction_id', input.transactionId.toString());
+  parameters.set('transaction_id', String(input.transactionId));
 
   return `${LUNCH_MONEY_HOST}/transactions?${parameters.toString()}`;
 };

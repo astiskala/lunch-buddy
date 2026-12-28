@@ -2,12 +2,12 @@
 set -e
 
 # Format staged files
-npx lint-staged
+pnpm exec lint-staged
 
 # Type check
 echo "🔍 Type checking..."
-npm run typecheck
+pnpm run typecheck
 
 # Run tests
 echo "🧪 Running tests..."
-npm test
+pnpm test

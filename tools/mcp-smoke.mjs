@@ -10,8 +10,8 @@ const repoRoot = path.resolve(__dirname, '..');
 
 async function main() {
   const transport = new StdioClientTransport({
-    command: 'npm',
-    args: ['exec', '--', 'ng', 'mcp', '--local-only'],
+    command: 'pnpm',
+    args: ['exec', 'ng', 'mcp', '--local-only'],
     cwd: repoRoot,
     env: { NG_CLI_ANALYTICS: 'false' },
   });

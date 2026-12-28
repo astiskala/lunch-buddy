@@ -6,7 +6,7 @@ pr='{
   "author":{"login":"app/dependabot"}, "baseRefName":"main",
   "headRefName":"dependabot/npm_and_yarn/testing", "headRefOid":"verified",
   "isDraft":false, "isCrossRepository":false, "mergeStateStatus":"CLEAN",
-  "files":[{"path":"package-lock.json"}], "changedFiles":1,
+  "files":[{"path":"pnpm-lock.yaml"}], "changedFiles":1,
   "statusCheckRollup":[
     {"workflowName":"CI","name":"Lint, Test, and Build","conclusion":"SUCCESS"},
     {"workflowName":"Container Image","name":"Build & Push","conclusion":"SUCCESS"},

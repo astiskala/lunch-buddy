@@ -6,8 +6,8 @@
   },
   "mcpServers": {
     "angular": {
-      "command": "npm",
-      "args": ["exec", "--", "ng", "mcp"],
+      "command": "pnpm",
+      "args": ["exec", "ng", "mcp"],
       "env": {
         "NG_CLI_ANALYTICS": "false"
       }

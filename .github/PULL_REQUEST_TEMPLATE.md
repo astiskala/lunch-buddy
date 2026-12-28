@@ -21,10 +21,10 @@
 
 **Before submitting, ensure you've completed:**
 
-- [ ] Ran `npm run lint`
-- [ ] Ran `npx tsc --noEmit`
-- [ ] Ran `npm test`
-- [ ] If dependencies changed: ran `npm audit` (and `npm audit fix` if needed)
+- [ ] Ran `pnpm run lint`
+- [ ] Ran `pnpm exec tsc --noEmit`
+- [ ] Ran `pnpm test`
+- [ ] If dependencies changed: ran `pnpm audit` (and `pnpm audit --fix` if needed)
 - [ ] Updated tests/docs if behavior changed
 
 **If applicable:**

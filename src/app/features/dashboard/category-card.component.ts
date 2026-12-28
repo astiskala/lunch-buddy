@@ -331,7 +331,7 @@ export class CategoryCardComponent {
       });
 
       return {
-        id: `txn-${transaction.id.toString()}`,
+        id: `txn-${String(transaction.id)}`,
         kind: 'transaction',
         date,
         label,
@@ -376,7 +376,7 @@ export class CategoryCardComponent {
       const base = this.buildRecurringEntryBase(instance, isIncomeCategory);
 
       entries.push({
-        id: `recurring-${instance.expense.id.toString()}`,
+        id: `recurring-${String(instance.expense.id)}`,
         kind: 'upcoming',
         date: instance.occurrenceDate,
         ...base,
@@ -524,7 +524,7 @@ export class CategoryCardComponent {
       });
 
       entries.push({
-        id: `found-${parameters.recurringId.toString()}-${entry.transaction_id.toString()}`,
+        id: `found-${String(parameters.recurringId)}-${String(entry.transaction_id)}`,
         kind: 'transaction',
         date: entryDate,
         ...parameters.base,
@@ -592,7 +592,7 @@ export class CategoryCardComponent {
       return null;
     }
     const number_ = Number(value);
-    return Number.isFinite(number_) ? number_.toString() : null;
+    return Number.isFinite(number_) ? String(number_) : null;
   }
 
   private shouldIncludeRecurringInstance(

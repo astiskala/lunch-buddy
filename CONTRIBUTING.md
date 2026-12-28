@@ -5,31 +5,31 @@ Thanks for helping improve Lunch Buddy. Keep changes focused, tested, and easy t
 ## Prerequisites
 
 - Node.js `^26.13.0`
-- npm `10+`
+- pnpm `12.31.0` (pinned in `package.json`). Install with `npm install --global pnpm@12.31.0`.
 
 ## Quick Start
 
 ```bash
-npm install
-npm start
+pnpm install
+pnpm start
 ```
 
-`npm start` regenerates runtime environment values automatically.
+`pnpm start` regenerates runtime environment values automatically.
 
-The npm install checks package engine requirements against the active Node version. Use `nvm use` before installing.
+pnpm checks package engine requirements against the active Node version. Use `nvm use` before installing.
 
 ## Common Commands
 
-- `npm start` - Dev server
-- `npm run build` - Production build
-- `npm test` - Unit tests (Vitest + coverage)
-- `npm run test:watch` - Unit tests in watch mode
-- `npm run test:e2e` - Playwright tests
-- `npm run test:integration` - Integration tests
-- `npm run lint` - CI-style lint/style/format checks
-- `npm run lint:fix` - Auto-fix lint/style/format issues
-- `npm run typecheck` - Check application, unit and integration tests, Playwright, and serverless API types
-- `npm run generate:env` - Regenerate `src/environments/runtime-env.generated.ts`
+- `pnpm start` - Dev server
+- `pnpm run build` - Production build
+- `pnpm test` - Unit tests (Vitest + coverage)
+- `pnpm run test:watch` - Unit tests in watch mode
+- `pnpm run test:e2e` - Playwright tests
+- `pnpm run test:integration` - Integration tests
+- `pnpm run lint` - CI-style lint/style/format checks
+- `pnpm run lint:fix` - Auto-fix lint/style/format issues
+- `pnpm run typecheck` - Check application, unit and integration tests, Playwright, and serverless API types
+- `pnpm run generate:env` - Regenerate `src/environments/runtime-env.generated.ts`
 
 CI checks every pull request to `main` with the full repository lint and formatting gate, TypeScript project checks, unit tests with coverage, integration tests, and a production build.
 
@@ -40,14 +40,14 @@ Unit coverage minimums are 81% statements, 77% branches, 84% functions, and 83% 
 Run this before opening a pull request:
 
 ```bash
-npm run lint
-npm run typecheck
-npm test
-npm run test:integration
-npm run test:e2e
-npm run mcp:check
-npm audit --omit=dev --audit-level=high
-npm run build
+pnpm run lint
+pnpm run typecheck
+pnpm test
+pnpm run test:integration
+pnpm run test:e2e
+pnpm run mcp:check
+pnpm audit --prod --audit-level=high
+pnpm run build
 ```
 
 For workflow changes, CI also runs `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12` and `bash .github/tests/dependabot-merge.sh` (requires jq).
@@ -56,9 +56,9 @@ For workflow changes, CI also runs `go run github.com/rhysd/actionlint/cmd/actio
 
 Husky runs these on pre-commit:
 
-1. `npx lint-staged`
-2. `npm run typecheck`
-3. `npm test`
+1. `pnpm exec lint-staged`
+2. `pnpm run typecheck`
+3. `pnpm test`
 
 Commit messages must follow [Conventional Commits](https://www.conventionalcommits.org/).
 Commitlint enforces:
@@ -73,14 +73,14 @@ For local development without using a production account:
 ```bash
 export NG_APP_LUNCHMONEY_API_BASE=/v2
 export NG_APP_LUNCHMONEY_API_KEY=mock-api-key-12345
-npm start
+pnpm start
 ```
 
 The dev server proxies `/v2` to `https://alpha.lunchmoney.dev`.
 Any key with length `>= 11` works with the mock API flow. The login page
 only offers OAuth, so the mock API is reached through this default key.
 
-To test OAuth sign-in, run `npm start` without these variables and choose
+To test OAuth sign-in, run `pnpm start` without these variables and choose
 "Sign in with Lunch Money". Any `http://localhost` port works as the redirect.
 Until the client is approved, only its owner can authorize it.
 
@@ -100,7 +100,7 @@ When filing an issue, include:
 - Security: [SECURITY.md](./SECURITY.md)
 
 Dependabot PRs targeting `main` are eligible for automatic squash merge,
-including grouped and major updates, when they change only the npm manifests
+including grouped and major updates, when they change only the pnpm manifests
 or GitHub Actions workflows. The workflow checks CI and the applicable container,
 dependency-review, and browser tests, then verifies the PR head at merge time.
 It rechecks twice an hour for late status updates. PRs that need source changes

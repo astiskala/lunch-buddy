@@ -9,16 +9,16 @@
 
 ## Local Commands
 
-- `npm start` - Run the Angular dev server.
-- `npm run build` - Build production assets.
-- `npm test` - Run unit tests with coverage.
-- `npm run test:watch` - Run unit tests in watch mode.
-- `npm run test:e2e` - Run Playwright E2E tests.
-- `npm run test:integration` - Run integration tests.
-- `npm run lint` - Run lint and formatting checks without modifying files.
-- `npm run lint:fix` - Auto-fix ESLint, stylelint, and formatting issues.
-- `npm run typecheck` - Run TypeScript type check without emitting files.
-- `npm run generate:env` - Regenerate `src/environments/runtime-env.generated.ts`.
+- `pnpm start` - Run the Angular dev server.
+- `pnpm run build` - Build production assets.
+- `pnpm test` - Run unit tests with coverage.
+- `pnpm run test:watch` - Run unit tests in watch mode.
+- `pnpm run test:e2e` - Run Playwright E2E tests.
+- `pnpm run test:integration` - Run integration tests.
+- `pnpm run lint` - Run lint and formatting checks without modifying files.
+- `pnpm run lint:fix` - Auto-fix ESLint, stylelint, and formatting issues.
+- `pnpm run typecheck` - Run TypeScript type check without emitting files.
+- `pnpm run generate:env` - Regenerate `src/environments/runtime-env.generated.ts`.
 
 ## Coding Standards
 
@@ -39,7 +39,7 @@
 
 ## Workflow Notes
 
-- Husky pre-commit runs `lint-staged`, `npm run typecheck`, and `npm test`.
+- Husky pre-commit runs `lint-staged`, `pnpm run typecheck`, and `pnpm test`.
 - Commit messages must follow Conventional Commits (enforced by commitlint).
 - If scripts/workflow change, update `README.md` and `CONTRIBUTING.md`.
-- If test setup changes, keep both `npm start` and `npm test` working.
+- If test setup changes, keep both `pnpm start` and `pnpm test` working.

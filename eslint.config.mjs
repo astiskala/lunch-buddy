@@ -402,14 +402,18 @@ export default tseslint.config(
   {
     files: [
       'public/custom-service-worker.js',
+      'src/app/core/models/lunchmoney.types.ts',
       'src/app/core/services/auth.service.ts',
       'src/app/core/services/background-sync.service.ts',
+      'src/app/core/services/credential-store.service.ts',
       'src/app/core/services/diagnostics.service.ts',
       'src/app/core/interceptors/lunchmoney.interceptor.ts',
       'src/app/core/services/lunchmoney.service.ts',
+      'src/app/core/services/oauth.service.ts',
       'src/app/core/services/offline.service.ts',
       'src/app/features/dashboard/category-card.component.ts',
       'src/app/features/dashboard/category-preferences-dialog.component.ts',
+      'src/app/features/dashboard/category-progress-list.component.ts',
       'src/app/features/dashboard/custom-period-dialog.component.ts',
       'src/app/features/dashboard/dashboard-page.component.ts',
       'src/app/features/dashboard/recurring-expenses-panel.component.ts',
