@@ -101,7 +101,13 @@ export class DiagnosticsService {
       isEnabled: this.isEnabled(),
       session: this.session(),
     };
-    localStorage.setItem('diag_config', JSON.stringify(state));
+    try {
+      localStorage.setItem('diag_config', JSON.stringify(state));
+    } catch (error) {
+      if (isDevMode()) {
+        console.error('Failed to save diagnostics state', error);
+      }
+    }
   }
 
   async enable() {
@@ -203,10 +209,11 @@ export class DiagnosticsService {
       if (isDevMode()) {
         console.error('Failed to flush diagnostic events', error);
       }
+      // Keep the newest events, as logging does when the buffer is full.
       this.eventBuffer = [
         ...eventsToFlush.slice(-50),
         ...this.eventBuffer,
-      ].slice(0, this.MAX_BUFFER_SIZE);
+      ].slice(-this.MAX_BUFFER_SIZE);
     }
   }
 

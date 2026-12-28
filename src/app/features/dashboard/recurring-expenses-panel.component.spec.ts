@@ -1,3 +1,4 @@
+import { requireValue } from '../../../test/require-value';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { RecurringExpensesPanelComponent } from './recurring-expenses-panel.component';
@@ -68,8 +69,8 @@ describe('RecurringExpensesPanelComponent', () => {
 
     const sorted = component.sortedExpenses();
     expect(sorted).toHaveLength(2);
-    expect(sorted[0].expense.id).toBe(1); // Earlier comes first
-    expect(sorted[1].expense.id).toBe(2);
+    expect(requireValue(sorted[0]).expense.id).toBe(1); // Earlier comes first
+    expect(requireValue(sorted[1]).expense.id).toBe(2);
   });
 
   it('should calculate total formatted amount', () => {
@@ -183,7 +184,7 @@ describe('RecurringExpensesPanelComponent', () => {
         amount: '-12.00',
       }),
     ];
-    mockExpenses[0].expense.found_transactions = [
+    requireValue(mockExpenses[0]).expense.found_transactions = [
       { date: '2025-11-10', transaction_id: 555 },
     ];
 

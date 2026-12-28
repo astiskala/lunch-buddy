@@ -2,7 +2,7 @@ import { Injectable, PLATFORM_ID, effect, inject } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { environment } from '../../../environments/environment';
 import { LoggerService } from './logger.service';
-import { AuthService } from './auth.service';
+import { AuthMethod, AuthService } from './auth.service';
 
 const PERIODIC_SYNC_TAG = 'lunchbuddy-daily-budget-sync';
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -24,7 +24,10 @@ interface BudgetPreferencesPayload {
 }
 
 interface BackgroundConfigPayload {
+  // For OAuth, the worker reads and refreshes tokens from its shared store.
+  authMethod: AuthMethod | null;
   apiKey: string | null;
+  connectionId: string | null;
   apiBaseUrl: string;
   preferences: BudgetPreferencesPayload;
 }
@@ -38,11 +41,14 @@ export class BackgroundSyncService {
   private readonly authService = inject(AuthService);
   private readonly apiBaseUrl = environment.lunchmoneyApiBase;
   private readonly apiKey = this.authService.getApiKeySignal();
+  private readonly connectionId = this.authService.getConnectionIdSignal();
 
   private registrationPromise: Promise<ServiceWorkerRegistration | null> | null =
     null;
   private currentConfig: BackgroundConfigPayload = {
+    authMethod: null,
     apiKey: null,
+    connectionId: null,
     apiBaseUrl: this.apiBaseUrl,
     preferences: {
       hiddenCategoryIds: [],
@@ -53,14 +59,20 @@ export class BackgroundSyncService {
 
   constructor() {
     effect(() => {
-      void this.updateApiCredentials(this.apiKey());
+      void this.updateApiCredentials(this.apiKey(), this.connectionId());
     });
   }
 
-  private async updateApiCredentials(apiKey: string | null): Promise<void> {
+  private async updateApiCredentials(
+    apiKey: string | null,
+    connectionId: string | null
+  ): Promise<void> {
     this.currentConfig = {
       ...this.currentConfig,
+      authMethod: this.authService.getAuthMethod(),
       apiKey,
+      connectionId,
+      apiBaseUrl: this.authService.getApiBase(),
     };
 
     if (!this.isBrowser()) {

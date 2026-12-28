@@ -1,98 +1,119 @@
-import { HttpInterceptorFn } from '@angular/common/http';
+import {
+  HttpErrorResponse,
+  HttpHandlerFn,
+  HttpInterceptorFn,
+  HttpRequest,
+} from '@angular/common/http';
 import { inject } from '@angular/core';
-import { from, switchMap } from 'rxjs';
+import { catchError, from, switchMap, throwError } from 'rxjs';
 import { AuthService } from '../services/auth.service';
 import { environment } from '../../../environments/environment';
 
-export const lunchmoneyInterceptor: HttpInterceptorFn = (request, next) => {
-  const LUNCH_MONEY_HOSTS = new Set([
-    'api.lunchmoney.dev',
-    'api.lunchmoney.app',
-    'dev.lunchmoney.app',
-  ]);
+const LUNCH_MONEY_API_ORIGINS = new Set([
+  'https://api.lunchmoney.dev',
+  'https://api-alpha.lunchmoney.dev',
+  'https://api.lunchmoney.app',
+  'https://dev.lunchmoney.app',
+]);
 
-  const normalizeBaseUrl = (baseUrl: string): string => {
-    let url = baseUrl;
-    while (url.endsWith('/')) {
-      url = url.slice(0, -1);
-    }
-    return url;
-  };
-
-  const isLunchMoneyRequest = (): boolean => {
-    let requestUrl: URL | null = null;
-    try {
-      requestUrl = new URL(request.url, globalThis.location.origin);
-    } catch {
-      // URL parsing failed; requestUrl remains null.
-    }
-
+function isLunchMoneyRequest(url: string): boolean {
+  try {
+    const documentBase = document.baseURI;
+    const requestUrl = new URL(url, documentBase);
     if (
-      requestUrl &&
-      LUNCH_MONEY_HOSTS.has(requestUrl.hostname) &&
+      LUNCH_MONEY_API_ORIGINS.has(requestUrl.origin) &&
       requestUrl.pathname.startsWith('/v2/')
     ) {
       return true;
     }
 
-    const apiBase = normalizeBaseUrl(environment.lunchmoneyApiBase);
+    const apiBase = environment.lunchmoneyApiBase;
     if (!apiBase) {
       return false;
     }
 
-    if (apiBase.startsWith('/')) {
-      const normalizedPath = apiBase.endsWith('/') ? apiBase : `${apiBase}/`;
-      if (request.url === apiBase || request.url.startsWith(normalizedPath)) {
-        return true;
-      }
-
-      return (
-        requestUrl !== null &&
-        (requestUrl.pathname === apiBase ||
-          requestUrl.pathname.startsWith(normalizedPath))
-      );
+    const baseUrl = new URL(apiBase, documentBase);
+    let basePath = baseUrl.pathname;
+    while (basePath.endsWith('/')) {
+      basePath = basePath.slice(0, -1);
     }
+    return (
+      requestUrl.origin === baseUrl.origin &&
+      (requestUrl.pathname === basePath ||
+        requestUrl.pathname.startsWith(`${basePath}/`))
+    );
+  } catch {
+    return false;
+  }
+}
 
-    try {
-      const parsedBase = new URL(apiBase);
-      const normalizedPath = parsedBase.pathname.endsWith('/')
-        ? parsedBase.pathname
-        : `${parsedBase.pathname}/`;
+const trimTrailingSlashes = (value: string): string => {
+  let result = value;
+  while (result.endsWith('/')) {
+    result = result.slice(0, -1);
+  }
+  return result;
+};
 
-      return (
-        requestUrl !== null &&
-        requestUrl.origin === parsedBase.origin &&
-        (requestUrl.pathname === parsedBase.pathname ||
-          requestUrl.pathname.startsWith(normalizedPath))
-      );
-    } catch {
-      return request.url.startsWith(apiBase);
-    }
-  };
+/**
+ * Moves a request built against the configured API base onto the API base of
+ * the current credential, such as the host that issued an OAuth token.
+ */
+const rebase = (
+  request: HttpRequest<unknown>,
+  apiBase: string
+): HttpRequest<unknown> => {
+  try {
+    const documentBase = document.baseURI;
+    const from = trimTrailingSlashes(
+      new URL(environment.lunchmoneyApiBase, documentBase).href
+    );
+    const to = trimTrailingSlashes(new URL(apiBase, documentBase).href);
+    const url = new URL(request.url, documentBase).href;
+    const matchesBase = url === from || url.startsWith(`${from}/`);
+    return from === to || !matchesBase
+      ? request
+      : request.clone({ url: `${to}${url.slice(from.length)}` });
+  } catch {
+    return request;
+  }
+};
 
-  // Add the auth header only for Lunch Money API requests.
-  if (!isLunchMoneyRequest()) {
+const withBearer = (request: HttpRequest<unknown>, token: string) =>
+  request.clone({ setHeaders: { Authorization: `Bearer ${token}` } });
+
+export const lunchmoneyInterceptor: HttpInterceptorFn = (
+  request: HttpRequest<unknown>,
+  next: HttpHandlerFn
+) => {
+  if (!isLunchMoneyRequest(request.url)) {
     return next(request);
   }
 
   const authService = inject(AuthService);
-
-  // Wait for secure storage before reading the API key.
-  return from(authService.ready()).pipe(
-    switchMap(() => {
-      // Prefer secure storage, then fall back to environment values for development.
-      const apiKey = authService.getApiKey() ?? environment.lunchmoneyApiKey;
-
-      if (!apiKey) {
+  return from(authService.getAccessToken()).pipe(
+    switchMap(token => {
+      if (!token) {
         return next(request);
       }
 
-      const clonedRequest = request.clone({
-        setHeaders: {
-          Authorization: `Bearer ${apiKey}`,
-        },
-      });
-      return next(clonedRequest);
+      const target = rebase(request, authService.getApiBase());
+      return next(withBearer(target, token)).pipe(
+        catchError((error: unknown) => {
+          if (!(error instanceof HttpErrorResponse) || error.status !== 401) {
+            return throwError(() => error);
+          }
+
+          // Refresh at most once and retry at most once; never loop.
+          return from(authService.handleUnauthorized(token)).pipe(
+            switchMap(freshToken =>
+              freshToken
+                ? next(withBearer(target, freshToken))
+                : throwError(() => error)
+            )
+          );
+        })
+      );
     })
   );
 };

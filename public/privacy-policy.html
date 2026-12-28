@@ -32,7 +32,7 @@
 
   <body>
     <h1>Lunch Buddy Privacy Summary</h1>
-    <p><strong>Version:</strong> 2025-10-16</p>
+    <p><strong>Version:</strong> 2026-12-28</p>
     <p>
       <strong>Contact:</strong>
       <a href="mailto:lunch-buddy@adamstiskala.com"
@@ -47,8 +47,8 @@
     <h2>Data We Access:</h2>
     <ul>
       <li>
-        API key you supply so the app can call the Lunch Money API on your
-        behalf.
+        Lunch Money OAuth tokens or a previously saved API key, plus your name,
+        email address, and budget name for account settings.
       </li>
       <li>
         Budget, category, transaction, and recurring expense information
@@ -63,13 +63,14 @@
     <h2>Storage & Processing:</h2>
     <ul>
       <li>
-        API keys and display preferences are stored locally in your browser via
+        Your browser stores OAuth tokens and migrated API keys in IndexedDB and
+        display preferences in
         <code>localStorage</code>.
       </li>
       <li>
-        The optional background notification feature stores the API key, alert
-        signature, and warning threshold in the service worker's IndexedDB to
-        evaluate budgets while the app is closed.
+        If you enable background notifications, the service worker uses stored
+        credentials and can refresh OAuth tokens to check budgets while the app
+        is closed.
       </li>
       <li>
         Offline support comes from the service worker, which caches static
@@ -80,7 +81,8 @@
     <h2>Third Parties:</h2>
     <ul>
       <li>
-        Network requests go only to the Lunch Money API base
+        Lunch Buddy uses https://api.lunchmoney.app for OAuth and sends budget
+        requests to the Lunch Money API
         (<code>https://api.lunchmoney.dev/v2</code>).
       </li>
       <li>
@@ -93,7 +95,7 @@
     <ul>
       <li>
         Use the sign-out option or clear browser storage to remove the stored
-        API key and cached data.
+        credentials and cached data.
       </li>
       <li>
         Disable notifications from within the category preferences dialog or
@@ -101,6 +103,6 @@
       </li>
     </ul>
 
-    <p><strong>Last Updated:</strong> 2025-10-16</p>
+    <p><strong>Last Updated:</strong> 2026-12-28</p>
   </body>
 </html>

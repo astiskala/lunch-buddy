@@ -509,4 +509,288 @@ describe('CategoryPreferencesDialogComponent', () => {
       false
     );
   });
+
+  describe('rendered dialog', () => {
+    const host = () => fixture.nativeElement as HTMLElement;
+    const button = (label: string) => {
+      const element = host().querySelector<HTMLButtonElement>(
+        `button[aria-label="${CSS.escape(label)}"]`
+      );
+      if (!element) {
+        throw new Error(`No button labelled "${label}"`);
+      }
+      return element;
+    };
+    const buttonWithText = (text: string) => {
+      const element = [...host().querySelectorAll('button')].find(candidate =>
+        candidate.textContent.includes(text)
+      );
+      if (!element) {
+        throw new Error(`No button containing "${text}"`);
+      }
+      return element;
+    };
+    const toggle = (label: string) => {
+      const input = host().querySelector<HTMLInputElement>(
+        `label[aria-label="${CSS.escape(label)}"] input`
+      );
+      if (!input) {
+        throw new Error(`No toggle labelled "${label}"`);
+      }
+      return input;
+    };
+    const flip = (input: HTMLInputElement) => {
+      input.checked = !input.checked;
+      input.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const render = () => {
+      const items = [
+        buildBudgetProgress({
+          categoryId: 1,
+          categoryName: 'Food',
+          categoryGroupName: 'Living',
+        }),
+        buildCategory(3, 'Fun'),
+      ];
+      const hiddenItems = [
+        buildBudgetProgress({
+          categoryId: 2,
+          categoryName: 'Rent',
+          categoryGroupName: 'Home',
+        }),
+      ];
+      fixture.componentRef.setInput('open', true);
+      fixture.componentRef.setInput('items', items);
+      fixture.componentRef.setInput('hiddenItems', hiddenItems);
+      fixture.componentRef.setInput('preferences', basePreferences);
+      fixture.detectChanges();
+    };
+
+    it('reflects preferences in the toggles and saves changes made in them', () => {
+      render();
+      const saved = vi.fn();
+      component.preferencesChange.subscribe(saved);
+
+      expect(toggle('Include pending transactions').checked).toBe(false);
+      expect(toggle('Hide grouped categories').checked).toBe(true);
+      expect(host().querySelector('.version')?.textContent).toContain('test');
+
+      flip(toggle('Include pending transactions'));
+      flip(toggle('Hide grouped categories'));
+      buttonWithText('Save').click();
+
+      expect(saved).toHaveBeenCalledWith(
+        expect.objectContaining({
+          includeAllTransactions: true,
+          hideGroupedCategories: false,
+        })
+      );
+    });
+
+    it('closes from the close button, cancel button and escape key', () => {
+      render();
+      const closed = vi.fn();
+      component.dialogClose.subscribe(closed);
+
+      button('Close dialog').click();
+      buttonWithText('Cancel').click();
+      host().querySelector('dialog')?.dispatchEvent(new Event('cancel'));
+
+      expect(closed).toHaveBeenCalledTimes(3);
+    });
+
+    it('requests a custom period from the settings', () => {
+      render();
+      fixture.componentRef.setInput('showCustomPeriodSetting', true);
+      fixture.detectChanges();
+      const requested = vi.fn();
+      component.customPeriodRequested.subscribe(requested);
+
+      buttonWithText('Change period').click();
+
+      expect(requested).toHaveBeenCalled();
+    });
+
+    it('reorders, hides and restores categories', () => {
+      render();
+      const names = () =>
+        [
+          ...host().querySelectorAll(
+            ':scope #visible-categories-list .category-name'
+          ),
+        ].map(element => element.textContent.trim());
+
+      expect(host().querySelector('#visible-categories-list')).toBeNull();
+      const sectionToggle =
+        host().querySelector<HTMLButtonElement>('.section-toggle');
+      expect(sectionToggle?.textContent).toContain('Category settings (2)');
+      expect(sectionToggle?.textContent).toContain('▼');
+
+      sectionToggle?.click();
+      fixture.detectChanges();
+
+      expect(sectionToggle?.getAttribute('aria-expanded')).toBe('true');
+      expect(names()).toEqual(['Food', 'Fun']);
+      expect(host().querySelector('.category-group')?.textContent).toContain(
+        'Living'
+      );
+      expect(button('Move Food up').disabled).toBe(true);
+      expect(button('Move Fun down').disabled).toBe(true);
+
+      button('Move Food down').click();
+      fixture.detectChanges();
+      expect(names()).toEqual(['Fun', 'Food']);
+
+      button('Move Food up').click();
+      fixture.detectChanges();
+      expect(names()).toEqual(['Food', 'Fun']);
+
+      button('Hide Fun').click();
+      fixture.detectChanges();
+      expect(names()).toEqual(['Food']);
+      expect(
+        [
+          ...host().querySelectorAll(
+            ':scope .category-item.hidden .category-name'
+          ),
+        ].map(element => element.textContent.trim())
+      ).toEqual(['Fun', 'Rent']);
+      expect(host().textContent).toContain('Hidden categories (2)');
+
+      button('Show Rent').click();
+      button('Show Fun').click();
+      fixture.detectChanges();
+      expect(names()).toEqual(['Food', 'Fun', 'Rent']);
+      expect(host().textContent).not.toContain('Hidden categories');
+
+      buttonWithText('Reset category defaults').click();
+      fixture.detectChanges();
+      expect(toggle('Include pending transactions').checked).toBe(true);
+    });
+
+    it('shows notification errors with help links', async () => {
+      ensurePermissionSpy.mockResolvedValue({
+        granted: false,
+        denialReason: 'denied-by-browser',
+      });
+      render();
+      const input = toggle('Push notifications');
+      input.checked = false;
+      fixture.detectChanges();
+
+      flip(input);
+      await vi.waitFor(() => {
+        expect(component.notificationError()).not.toBeNull();
+      });
+      fixture.detectChanges();
+
+      const alert = host().querySelector('[role="alert"]');
+      expect(
+        alert?.querySelector('.notification-error-message')?.textContent
+      ).toContain('blocked');
+      expect(
+        alert?.querySelectorAll(':scope .notification-error-links a').length
+      ).toBeGreaterThan(0);
+      expect(input.checked).toBe(false);
+      expect(diagnosticsStub.log).toHaveBeenCalledWith(
+        'warn',
+        'push',
+        'Push notification permission denied in settings',
+        expect.objectContaining({ denialReason: 'denied-by-browser' })
+      );
+    });
+
+    it.each([
+      ['not-supported', 'not supported in this browser', 'not-supported'],
+      ['request-failed', 'Failed to request', 'request-failed'],
+      [undefined, 'could not be enabled', 'unknown'],
+    ] as const)(
+      'explains other permission failures (%s)',
+      async (denialReason, expectedMessage, loggedReason) => {
+        ensurePermissionSpy.mockResolvedValue({ granted: false, denialReason });
+        render();
+
+        await component.handleNotificationsChange(createToggleEvent(true));
+        fixture.detectChanges();
+
+        expect(
+          host().querySelector('.notification-error-message')?.textContent
+        ).toContain(expectedMessage);
+        expect(host().querySelector('.notification-error-links')).toBeNull();
+        expect(diagnosticsStub.log).toHaveBeenCalledWith(
+          'warn',
+          'push',
+          expect.any(String),
+          expect.objectContaining({ denialReason: loggedReason })
+        );
+      }
+    );
+
+    it('reports an unexpected error while enabling notifications', async () => {
+      ensurePermissionSpy.mockRejectedValue(new Error('boom'));
+      render();
+      const event = createToggleEvent(true);
+
+      await component.handleNotificationsChange(event);
+      fixture.detectChanges();
+
+      expect(loggerSpy.error).toHaveBeenCalledWith(
+        'Failed to enable push notifications',
+        expect.any(Error)
+      );
+      expect(component.notificationsEnabled()).toBe(false);
+      expect((event.target as HTMLInputElement).checked).toBe(false);
+      expect(
+        host().querySelector('.notification-error-message')?.textContent
+      ).toContain('unexpected error');
+    });
+
+    it('shows diagnostics controls while a session is active', async () => {
+      diagnosticsStub.isEnabled.set(true);
+      diagnosticsStub.session.set({
+        supportCode: 'ABC-123',
+        sessionId: 's',
+        writeKey: 'k',
+        expiresAt: Date.now() + 60_000,
+      });
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText },
+      });
+      vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+      render();
+
+      try {
+        expect(host().querySelector('.support-code')?.textContent).toBe(
+          'ABC-123'
+        );
+
+        button('Copy support code').click();
+        buttonWithText('Send logs now').click();
+        buttonWithText('Disable & delete logs').click();
+        await vi.waitFor(() => {
+          expect(diagnosticsStub.disable).toHaveBeenCalledWith(true);
+        });
+
+        expect(writeText).toHaveBeenCalledWith('ABC-123');
+        expect(diagnosticsStub.flush).toHaveBeenCalled();
+
+        flip(toggle('Enable diagnostic logging'));
+        await vi.waitFor(() => {
+          expect(diagnosticsStub.disable).toHaveBeenCalledWith();
+        });
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('hides diagnostics controls without a session', () => {
+      diagnosticsStub.isEnabled.set(true);
+      render();
+
+      expect(host().querySelector('.diagnostics-controls')).toBeNull();
+    });
+  });
 });

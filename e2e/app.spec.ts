@@ -10,22 +10,21 @@ test.describe('Login Flow', () => {
 
     // Check for key elements
     await expect(page.locator('h1')).toContainText(/login|sign in/i);
-    await expect(page.locator('input[type="password"]')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Sign in with Lunch Money' })
+    ).toBeEnabled();
+    await expect(page.locator('input')).toHaveCount(0);
   });
 
-  test('should validate API key input', async ({ page }) => {
-    await page.goto('/login');
+  test('should show an error when a sign-in callback is not expected', async ({
+    page,
+  }) => {
+    await page.goto('/auth/callback?code=stray&state=unknown');
 
-    // Try to submit without entering API key
-    const submitButton = page.locator('button[type="submit"]');
-    await expect(submitButton).toBeDisabled();
-
-    // Enter invalid API key format
-    const apiKeyInput = page.locator('input[type="password"]');
-    await apiKeyInput.fill('short');
-
-    // Should still be invalid
-    await expect(submitButton).toBeDisabled();
+    await expect(page.locator('h1')).toHaveText('Sign-in failed');
+    await expect(
+      page.getByRole('link', { name: 'Back to sign in' })
+    ).toBeVisible();
   });
 
   test('should have no accessibility violations on login page', async ({
@@ -224,6 +223,77 @@ test.describe('Dashboard', () => {
 
     // Should have navigated through several elements
     expect(focusedElementsCount).toBeGreaterThan(0);
+  });
+
+  test('keeps OAuth details and settings evenly spaced and accessible', async ({
+    page,
+  }) => {
+    await page.route('**/v2/me**', route =>
+      route.fulfill({
+        json: {
+          name: 'Alex',
+          email: 'alex.with.a.long.email.address@example.com',
+          budget_name: 'Household',
+          account_id: 2,
+        },
+      })
+    );
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const request = indexedDB.open('lunchbuddy-background');
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            const db = request.result;
+            const tx = db.transaction('config', 'readwrite');
+            const store = tx.objectStore('config');
+            store.delete('apiKey');
+            store.put(
+              {
+                userId: 1,
+                accountId: 2,
+                issuer: 'https://api.lunchmoney.app',
+                accessToken: 'test-oauth',
+                expiresAt: Date.now() + 3600000,
+                updatedAt: Date.now(),
+              },
+              'oauth'
+            );
+            tx.oncomplete = () => resolve();
+            tx.onabort = () => reject(tx.error);
+            db.close();
+          };
+        })
+    );
+    await page.reload();
+    await page.getByRole('button', { name: 'Open settings' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    await expect(dialog.getByText('Household', { exact: true })).toBeVisible();
+    const rows = dialog.locator('.setting-header');
+    const [account, pending, grouped, notifications] = await Promise.all([
+      rows.nth(0).boundingBox(),
+      rows.nth(1).boundingBox(),
+      rows.nth(2).boundingBox(),
+      rows.nth(3).boundingBox(),
+    ]);
+    if (!account || !pending || !grouped || !notifications) {
+      throw new Error('Expected the account and three settings rows');
+    }
+    const gap = pending.y - account.y - account.height;
+    expect(gap).toBeGreaterThan(0);
+    expect(grouped.y - pending.y - pending.height).toBeCloseTo(gap, 0);
+    expect(notifications.y - grouped.y - grouped.height).toBeCloseTo(gap, 0);
+    const toggle = dialog.getByRole('checkbox', {
+      name: 'Hide grouped categories',
+    });
+    await dialog.getByText('Hide grouped categories', { exact: true }).click();
+    await expect(toggle).toBeChecked();
+    await toggle.press('Space');
+    await expect(toggle).not.toBeChecked();
+    const scan = await new AxeBuilder({ page })
+      .include('dialog[open]')
+      .analyze();
+    expect(scan.violations).toEqual([]);
   });
 
   test('should display settings dialog when requested', async ({ page }) => {

@@ -5,6 +5,12 @@ import {
   provideZonelessChangeDetection,
 } from '@angular/core';
 import { By } from '@angular/platform-browser';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { of, throwError } from 'rxjs';
+import { LunchMoneyService } from '../../core/services/lunchmoney.service';
+import { OfflineService } from '../../core/services/offline.service';
+import { CategoryProgressListComponent } from './category-progress-list.component';
 import { Router } from '@angular/router';
 import {
   BudgetService,
@@ -43,7 +49,7 @@ describe('DashboardPageComponent - Unit Tests', () => {
   }
 
   interface AuthServiceStub {
-    clearApiKey: () => Promise<void>;
+    disconnect: () => Promise<void>;
   }
 
   interface RouterStub {
@@ -61,9 +67,9 @@ describe('DashboardPageComponent - Unit Tests', () => {
     ]);
 
     mockAuthService = createSpyObject<AuthServiceStub>('AuthService', [
-      'clearApiKey',
+      'disconnect',
     ]);
-    mockAuthService.clearApiKey.mockResolvedValue();
+    mockAuthService.disconnect.mockResolvedValue();
 
     mockRouter = createSpyObject<RouterStub>('Router', ['navigate']);
     mockRouter.navigate.mockResolvedValue(true);
@@ -72,6 +78,7 @@ describe('DashboardPageComponent - Unit Tests', () => {
   it('should create component with mocked dependencies', () => {
     TestBed.configureTestingModule({
       providers: [
+        provideHttpClient(),
         { provide: BudgetService, useValue: mockBudgetService },
         { provide: AuthService, useValue: mockAuthService },
         { provide: Router, useValue: mockRouter },
@@ -130,9 +137,10 @@ describe('DashboardPageComponent - settings dialog category source', () => {
 
     TestBed.configureTestingModule({
       providers: [
+        provideHttpClient(),
         provideZonelessChangeDetection(),
         { provide: BudgetService, useValue: budgetStub },
-        { provide: AuthService, useValue: { clearApiKey: () => {} } },
+        { provide: AuthService, useValue: { disconnect: () => {} } },
         {
           provide: Router,
           useValue: { navigate: () => Promise.resolve(true) },
@@ -267,11 +275,12 @@ describe('DashboardPageComponent - state and branch behavior', () => {
 
   const setup = () => {
     const budgetStub = createBudgetStub();
-    const authStub = { clearApiKey: vi.fn().mockResolvedValue(undefined) };
+    const authStub = { disconnect: vi.fn().mockResolvedValue(undefined) };
     const routerStub = { navigate: vi.fn().mockResolvedValue(true) };
 
     TestBed.configureTestingModule({
       providers: [
+        provideHttpClient(),
         provideZonelessChangeDetection(),
         { provide: BudgetService, useValue: budgetStub },
         { provide: AuthService, useValue: authStub },
@@ -490,14 +499,300 @@ describe('DashboardPageComponent - state and branch behavior', () => {
     expect(budgetStub.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it('always navigates to login on logout, even if clearing API key fails', async () => {
+  it('always navigates to login on logout, even if disconnect fails', async () => {
     const { component, authStub, routerStub } = setup();
 
-    authStub.clearApiKey.mockRejectedValueOnce(new Error('clear failed'));
+    authStub.disconnect.mockRejectedValueOnce(new Error('clear failed'));
 
     await expect(component.logout()).rejects.toThrow('clear failed');
 
-    expect(authStub.clearApiKey).toHaveBeenCalledTimes(1);
+    expect(authStub.disconnect).toHaveBeenCalledTimes(1);
     expect(routerStub.navigate).toHaveBeenCalledWith(['/login']);
+  });
+
+  describe('rendered template', () => {
+    // Renders the real dashboard and its child components, with only the
+    // services behind them replaced.
+    const render = (configure?: (stub: BudgetServiceStateStub) => void) => {
+      const budgetStub = createBudgetStub();
+      configure?.(budgetStub);
+      const getUser = vi.fn(() =>
+        of({
+          budget_name: 'Household',
+          account_id: 2,
+          name: 'Alex',
+          email: 'alex@example.com',
+        })
+      );
+      const authStub = {
+        getAuthMethod: vi.fn(() => 'api-key'),
+        getConnectionIdSignal: () => signal('oauth:1:2'),
+        disconnect: vi.fn().mockResolvedValue(undefined),
+      };
+      const routerStub = { navigate: vi.fn().mockResolvedValue(true) };
+      TestBed.configureTestingModule({
+        providers: [
+          provideZonelessChangeDetection(),
+          { provide: BudgetService, useValue: budgetStub },
+          { provide: AuthService, useValue: authStub },
+          { provide: Router, useValue: routerStub },
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          {
+            provide: LunchMoneyService,
+            useValue: {
+              getUser,
+              getCategoryTransactions: () =>
+                of({ transactions: [], has_more: false }),
+            },
+          },
+          {
+            provide: OfflineService,
+            useValue: { getOfflineStatus: () => signal(false) },
+          },
+          {
+            provide: PushNotificationService,
+            useValue: {
+              ensurePermission: () => Promise.resolve({ granted: true }),
+              isPrivateMode: () => Promise.resolve(false),
+            },
+          },
+        ],
+      });
+      const fixture = TestBed.createComponent(DashboardPageComponent);
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      return { budgetStub, authStub, routerStub, fixture, host, getUser };
+    };
+
+    const buttonWithText = (host: HTMLElement, text: string) => {
+      const button = [...host.querySelectorAll('button')].find(element =>
+        element.textContent.includes(text)
+      );
+      if (!button) {
+        throw new Error(`No button containing "${text}"`);
+      }
+      return button;
+    };
+
+    it('shows the skeleton until the first load finishes', () => {
+      const { host, budgetStub, fixture } = render(stub => {
+        stub.getIsLoading.set(true);
+        stub.getLastRefresh.set(null);
+        stub.getExpenses.set([]);
+        stub.getIncomes.set([]);
+      });
+
+      expect(host.querySelector('.skeleton-dashboard')).not.toBeNull();
+      expect(host.querySelectorAll('.skeleton-card')).toHaveLength(3);
+      expect(host.querySelector('summary-hero')).toBeNull();
+
+      budgetStub.getIsLoading.set(false);
+      fixture.detectChanges();
+
+      expect(host.querySelector('.skeleton-dashboard')).toBeNull();
+      expect(host.querySelector('summary-hero')).not.toBeNull();
+    });
+
+    it('keeps the dashboard on screen and spins the icon while refreshing', () => {
+      const { host, budgetStub, fixture } = render();
+
+      budgetStub.getIsLoading.set(true);
+      fixture.detectChanges();
+
+      expect(host.querySelector('.skeleton-dashboard')).toBeNull();
+      expect(host.querySelector('summary-hero')).not.toBeNull();
+      const refresh = host.querySelector<HTMLButtonElement>('.refresh-button');
+      expect(refresh?.disabled).toBe(true);
+      expect(refresh?.querySelector('mat-icon')?.classList).toContain('spin');
+
+      budgetStub.getIsLoading.set(false);
+      fixture.detectChanges();
+      expect(refresh?.disabled).toBe(false);
+      expect(refresh?.querySelector('mat-icon')?.classList).not.toContain(
+        'spin'
+      );
+    });
+
+    it('shows load errors with retry and sign-out actions', async () => {
+      const { host, budgetStub, authStub, routerStub } = render(stub => {
+        stub.getErrors.set([new Error('Lunch Money is unavailable')]);
+      });
+
+      expect(host.querySelector('.error-message')?.textContent).toBe(
+        'Lunch Money is unavailable'
+      );
+
+      buttonWithText(host, 'Retry').click();
+      expect(budgetStub.refresh).toHaveBeenCalledTimes(1);
+
+      buttonWithText(host, 'Sign out and clear local data').click();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(authStub.disconnect).toHaveBeenCalled();
+      expect(routerStub.navigate).toHaveBeenCalledWith(['/login']);
+    });
+
+    it('loads the authorized budget when OAuth settings open', async () => {
+      const { host, fixture, authStub, getUser } = render();
+      authStub.getAuthMethod.mockReturnValue('oauth');
+      expect(getUser).not.toHaveBeenCalled();
+      fixture.componentInstance.openPreferencesDialog();
+      await fixture.whenStable();
+      expect(host.querySelector('.authorized-budget')?.textContent).toContain(
+        'Household'
+      );
+      expect(host.querySelector('.authorized-identity')?.textContent).toContain(
+        'Signed in as Alex (alex@example.com)'
+      );
+      expect(getUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows just the email when the account has no display name', async () => {
+      const { host, fixture, authStub, getUser } = render();
+      authStub.getAuthMethod.mockReturnValue('oauth');
+      getUser.mockReturnValueOnce(
+        of({
+          budget_name: 'Personal',
+          account_id: 3,
+          name: '',
+          email: 'alex@example.com',
+        })
+      );
+      fixture.componentInstance.openPreferencesDialog();
+      await fixture.whenStable();
+      expect(
+        host.querySelector('.authorized-identity')?.textContent.trim()
+      ).toBe('Signed in as alex@example.com');
+    });
+
+    it('keeps settings available when the OAuth lookup fails', async () => {
+      const { host, fixture, authStub, getUser } = render();
+      authStub.getAuthMethod.mockReturnValue('oauth');
+      getUser.mockReturnValueOnce(throwError(() => new Error('Offline')));
+      fixture.componentInstance.openPreferencesDialog();
+      await fixture.whenStable();
+      expect(host.querySelector('.authorized-budget')?.textContent).toContain(
+        'Budget unavailable'
+      );
+    });
+
+    it('skips the budget lookup for API keys', async () => {
+      const { host, fixture, getUser } = render();
+      fixture.componentInstance.openPreferencesDialog();
+      await fixture.whenStable();
+      expect(getUser).not.toHaveBeenCalled();
+      expect(host.querySelector('.authorized-budget')).toBeNull();
+      expect(host.querySelector('.authorized-identity')).toBeNull();
+    });
+
+    it('wires the header actions', () => {
+      const { host, fixture, budgetStub, authStub } = render();
+      const component = fixture.componentInstance as unknown as {
+        showPreferencesDialog: () => boolean;
+      };
+
+      host.querySelector<HTMLButtonElement>('.settings-btn')?.click();
+      expect(component.showPreferencesDialog()).toBe(true);
+
+      host.querySelector<HTMLButtonElement>('.refresh-button')?.click();
+      expect(budgetStub.refresh).toHaveBeenCalled();
+
+      host.querySelector<HTMLButtonElement>('.logout-btn')?.click();
+      expect(authStub.disconnect).toHaveBeenCalled();
+    });
+
+    it('counts and filters categories by status', () => {
+      const { host, fixture } = render();
+      const chips = () =>
+        [...host.querySelectorAll(':scope .filter-chips .chip')].map(chip =>
+          chip.textContent.trim()
+        );
+
+      expect(chips()).toEqual([
+        'Over Budget (1)',
+        'At Risk (1)',
+        'On Track (1)',
+      ]);
+
+      buttonWithText(host, 'At Risk').click();
+      fixture.detectChanges();
+
+      const list = fixture.debugElement.query(
+        By.directive(CategoryProgressListComponent)
+      ).componentInstance as CategoryProgressListComponent;
+      expect(list.items().map(item => item.categoryId)).toEqual([2]);
+      expect(
+        host.querySelector(':scope .filter-chips .chip.active')?.textContent
+      ).toContain('At Risk');
+    });
+
+    it('shows hidden categories with their total when expanded', () => {
+      const { host, fixture } = render();
+
+      const toggle = host.querySelector<HTMLButtonElement>('.hidden-toggle');
+      expect(toggle?.textContent).toContain('1 hidden categories ($20.00)');
+      expect(toggle?.textContent).toContain('▶');
+      expect(host.querySelectorAll('category-progress-list')).toHaveLength(1);
+
+      toggle?.click();
+      fixture.detectChanges();
+
+      expect(toggle?.textContent).toContain('▼');
+      expect(host.querySelectorAll('category-progress-list')).toHaveLength(2);
+    });
+
+    it('shows hidden income using amounts received', () => {
+      const { host, fixture } = render();
+      (
+        fixture.componentInstance as unknown as {
+          handleTabChange: (tab: 'expenses' | 'income') => void;
+        }
+      ).handleTabChange('income');
+      fixture.detectChanges();
+
+      expect(host.querySelector('.hidden-toggle')?.textContent).toContain(
+        '1 hidden income categories ($80.00)'
+      );
+    });
+
+    it('lists recurring items without a category', () => {
+      const { host } = render(stub => {
+        stub.getRecurringByCategory.set({
+          assigned: new Map(),
+          unassigned: [
+            {
+              expense: {
+                id: 1,
+                start_date: null,
+                end_date: null,
+                cadence: '1 month',
+                status: 'reviewed',
+                payee: 'Gym',
+                amount: '25',
+                to_base: 25,
+                currency: 'USD',
+                description: null,
+                anchor_date: null,
+                type: 'cleared',
+                category_id: null,
+              },
+              occurrenceDate: new Date('2026-06-20T00:00:00Z'),
+            },
+          ],
+        });
+      });
+
+      expect(host.querySelector('recurring-expenses-panel')).not.toBeNull();
+    });
+
+    it('hides the hidden-categories section when none match', () => {
+      const { host } = render(stub => {
+        stub.getHiddenExpenses.set([]);
+      });
+
+      expect(host.querySelector('.hidden-section')).toBeNull();
+      expect(host.querySelector('recurring-expenses-panel')).toBeNull();
+    });
   });
 });

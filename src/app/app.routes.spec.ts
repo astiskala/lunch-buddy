@@ -5,10 +5,10 @@ import { authGuard } from './core/guards/auth.guard';
 import { loginRedirectGuard } from './core/guards/login-redirect.guard';
 
 describe('App Routes', () => {
-  it('wires login route to the login page with redirect guard', () => {
+  it('wires login route to the login page with redirect guard', async () => {
     const loginRoute = routes.find(route => route.path === 'login');
     expect(loginRoute).toBeDefined();
-    expect(loginRoute?.component).toBe(LoginPageComponent);
+    expect(await loginRoute?.loadComponent?.()).toBe(LoginPageComponent);
     expect(loginRoute?.canActivate).toEqual([loginRedirectGuard]);
   });
 

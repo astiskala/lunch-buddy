@@ -179,8 +179,7 @@ export const calculateBudgetStatus = (
   const normalizedProgress = Math.min(Math.max(monthProgress, 0), 1);
 
   if (isIncome) {
-    const received = Math.max(0, Math.abs(spent));
-    const receivedRatio = budget > 0 ? received / budget : 1;
+    const receivedRatio = Math.abs(spent) / budget;
 
     return receivedRatio + epsilon < normalizedProgress
       ? 'at-risk'

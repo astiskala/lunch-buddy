@@ -9,7 +9,7 @@ import {
   withInterceptors,
 } from '@angular/common/http';
 import { provideZonelessChangeDetection } from '@angular/core';
-import { BehaviorSubject } from 'rxjs';
+import { createDeferred } from '../../../test/deferred';
 import {
   createSpyObj as createSpyObject,
   type SpyObj as SpyObject,
@@ -24,17 +24,16 @@ describe('lunchmoneyInterceptor', () => {
   let authServiceSpy: SpyObject<AuthService>;
 
   beforeEach(() => {
-    const apiKeySubject = new BehaviorSubject<string | null>('test-api-key');
     authServiceSpy = createSpyObject<AuthService>('AuthService', [
-      'ready',
-      'getApiKey',
+      'getAccessToken',
+      'getApiBase',
+      'handleUnauthorized',
     ]);
-    Object.defineProperty(authServiceSpy, 'apiKey$', {
-      configurable: true,
-      value: apiKeySubject.asObservable(),
-    });
-    authServiceSpy.ready.mockReturnValue(Promise.resolve());
-    authServiceSpy.getApiKey.mockReturnValue('test-api-key');
+    authServiceSpy.getAccessToken.mockResolvedValue('test-api-key');
+    authServiceSpy.getApiBase.mockImplementation(
+      () => environment.lunchmoneyApiBase
+    );
+    authServiceSpy.handleUnauthorized.mockResolvedValue(null);
 
     TestBed.configureTestingModule({
       providers: [
@@ -103,8 +102,8 @@ describe('lunchmoneyInterceptor', () => {
     request.flush({});
   });
 
-  it('should handle missing API key gracefully', async () => {
-    authServiceSpy.getApiKey.mockReturnValue(null);
+  it('should omit Authorization when there is no access token', async () => {
+    authServiceSpy.getAccessToken.mockResolvedValue(null);
 
     httpClient.get('https://api.lunchmoney.dev/v2/me').subscribe();
 
@@ -116,44 +115,183 @@ describe('lunchmoneyInterceptor', () => {
     request.flush({});
   });
 
-  it('should wait for auth service to be ready', async () => {
-    let isReadyResolved = false;
-    authServiceSpy.ready.mockReturnValue(
-      new Promise(resolve => {
-        setTimeout(() => {
-          isReadyResolved = true;
-          resolve();
-        }, 10);
-      })
-    );
+  it('should wait for the current access token', async () => {
+    const token = createDeferred<string>();
+    authServiceSpy.getAccessToken.mockReturnValue(token.promise);
 
     httpClient.get('https://api.lunchmoney.dev/v2/me').subscribe();
+    httpMock.expectNone('https://api.lunchmoney.dev/v2/me');
 
-    // Wait for the auth service and interceptor to process.
-    await new Promise(resolve => setTimeout(resolve, 50));
+    token.resolve('current-token');
+    await token.promise;
 
     const request = httpMock.expectOne('https://api.lunchmoney.dev/v2/me');
-    expect(isReadyResolved).toBe(true);
+    expect(request.request.headers.get('Authorization')).toBe(
+      'Bearer current-token'
+    );
     request.flush({});
   });
 
-  it('should add Authorization header for proxied mock API requests', async () => {
+  it.each(['/v2', 'api/v2'])(
+    'authorizes requests under proxy %s',
+    async base => {
+      const originalBase = environment.lunchmoneyApiBase;
+      environment.lunchmoneyApiBase = base;
+
+      try {
+        httpClient.get(`${base}/me`).subscribe();
+
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        const request = httpMock.expectOne(`${base}/me`);
+        expect(request.request.headers.has('Authorization')).toBe(true);
+        expect(request.request.headers.get('Authorization')).toBe(
+          'Bearer test-api-key'
+        );
+        request.flush({});
+      } finally {
+        environment.lunchmoneyApiBase = originalBase;
+      }
+    }
+  );
+
+  it('should only authorize the configured proxy on the app origin', () => {
     const originalBase = environment.lunchmoneyApiBase;
     environment.lunchmoneyApiBase = '/v2';
 
     try {
-      httpClient.get('/v2/me').subscribe();
+      const otherOriginUrl = 'https://example.com/v2/me';
+      httpClient.get(otherOriginUrl).subscribe();
 
-      await new Promise(resolve => setTimeout(resolve, 0));
-
-      const request = httpMock.expectOne('/v2/me');
-      expect(request.request.headers.has('Authorization')).toBe(true);
-      expect(request.request.headers.get('Authorization')).toBe(
-        'Bearer test-api-key'
-      );
+      const request = httpMock.expectOne(otherOriginUrl);
+      expect(authServiceSpy.getAccessToken.mock.calls).toHaveLength(0);
+      expect(request.request.headers.has('Authorization')).toBe(false);
       request.flush({});
     } finally {
       environment.lunchmoneyApiBase = originalBase;
     }
+  });
+
+  describe('OAuth', () => {
+    const apiUrl = (path: string) =>
+      `${environment.lunchmoneyApiBase.replace(/\/$/, '')}${path}`;
+    const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    it('refreshes once and retries a request rejected with 401', async () => {
+      authServiceSpy.handleUnauthorized.mockResolvedValue('fresh-token');
+      let body: unknown;
+      httpClient.get(apiUrl('/me')).subscribe(value => (body = value));
+      await settle();
+
+      httpMock
+        .expectOne(apiUrl('/me'))
+        .flush({}, { status: 401, statusText: 'Unauthorized' });
+      await settle();
+
+      const retry = httpMock.expectOne(apiUrl('/me'));
+      expect(retry.request.headers.get('Authorization')).toBe(
+        'Bearer fresh-token'
+      );
+      retry.flush({ id: 1 });
+
+      expect(authServiceSpy.handleUnauthorized.mock.calls).toEqual([
+        ['test-api-key'],
+      ]);
+      expect(body).toEqual({ id: 1 });
+    });
+
+    it('surfaces the 401 when no fresh token is available', async () => {
+      let status: number | undefined;
+      httpClient.get(apiUrl('/me')).subscribe({
+        error: (error: unknown) =>
+          (status = (error as { status: number }).status),
+      });
+      await settle();
+
+      httpMock
+        .expectOne(apiUrl('/me'))
+        .flush({}, { status: 401, statusText: 'Unauthorized' });
+      await settle();
+
+      httpMock.expectNone(apiUrl('/me'));
+      expect(status).toBe(401);
+    });
+
+    it('does not retry a second 401', async () => {
+      authServiceSpy.handleUnauthorized.mockResolvedValue('fresh-token');
+      let status: number | undefined;
+      httpClient.get(apiUrl('/me')).subscribe({
+        error: (error: unknown) =>
+          (status = (error as { status: number }).status),
+      });
+      await settle();
+
+      httpMock
+        .expectOne(apiUrl('/me'))
+        .flush({}, { status: 401, statusText: 'Unauthorized' });
+      await settle();
+      httpMock
+        .expectOne(apiUrl('/me'))
+        .flush({}, { status: 401, statusText: 'Unauthorized' });
+      await settle();
+
+      expect(authServiceSpy.handleUnauthorized.mock.calls).toHaveLength(1);
+      expect(status).toBe(401);
+    });
+
+    it('sends requests to the API base of the current credential', async () => {
+      authServiceSpy.getApiBase.mockReturnValue(
+        'https://api-alpha.lunchmoney.dev/v2'
+      );
+      httpClient.get(apiUrl('/summary?start_date=2026-12-01')).subscribe();
+      await settle();
+
+      const request = httpMock.expectOne(
+        'https://api-alpha.lunchmoney.dev/v2/summary?start_date=2026-12-01'
+      );
+      expect(request.request.headers.get('Authorization')).toBe(
+        'Bearer test-api-key'
+      );
+      request.flush({});
+    });
+
+    it('passes other errors through without refreshing', async () => {
+      let status: number | undefined;
+      httpClient.get(apiUrl('/me')).subscribe({
+        error: (error: unknown) =>
+          (status = (error as { status: number }).status),
+      });
+      await settle();
+
+      httpMock
+        .expectOne(apiUrl('/me'))
+        .flush({}, { status: 500, statusText: 'Server Error' });
+      await settle();
+
+      expect(status).toBe(500);
+      expect(authServiceSpy.handleUnauthorized.mock.calls).toEqual([]);
+    });
+
+    it('leaves requests outside the configured base on their host', async () => {
+      authServiceSpy.getApiBase.mockReturnValue(
+        'https://api-alpha.lunchmoney.dev/v2'
+      );
+      httpClient.get('https://api.lunchmoney.app/v2/me').subscribe();
+      await settle();
+
+      const request = httpMock.expectOne('https://api.lunchmoney.app/v2/me');
+      expect(request.request.headers.get('Authorization')).toBe(
+        'Bearer test-api-key'
+      );
+      request.flush({});
+    });
+  });
+
+  it('does not authorize unparseable URLs', () => {
+    httpClient.get('https://[invalid').subscribe({ error: () => {} });
+
+    const request = httpMock.expectOne('https://[invalid');
+    expect(request.request.headers.has('Authorization')).toBe(false);
+    request.flush({});
   });
 });

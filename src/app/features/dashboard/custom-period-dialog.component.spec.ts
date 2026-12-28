@@ -150,4 +150,72 @@ describe('CustomPeriodDialogComponent', () => {
 
     expect(document.body.style.overflow).toBe('visible');
   });
+
+  describe('rendered dialog', () => {
+    const host = () => fixture.nativeElement as HTMLElement;
+    const setDate = (id: string, value: string) => {
+      const input = host().querySelector<HTMLInputElement>(`#${id}`);
+      if (!input) {
+        throw new Error(`No input #${id}`);
+      }
+      input.value = value;
+      input.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const buttonWithText = (text: string) => {
+      const element = [...host().querySelectorAll('button')].find(candidate =>
+        candidate.textContent.includes(text)
+      );
+      if (!element) {
+        throw new Error(`No button containing "${text}"`);
+      }
+      return element;
+    };
+
+    it('submits the dates entered in the form', () => {
+      setDialogOpen(true);
+      const selected = vi.fn();
+      component.periodSelected.subscribe(selected);
+
+      setDate('period-start', '2026-03-10');
+      setDate('period-end', '2026-04-09');
+      buttonWithText('View Period').click();
+
+      expect(selected).toHaveBeenCalledWith({
+        start: '2026-03-10',
+        end: '2026-04-09',
+      });
+    });
+
+    it('shows a validation error until the dates are fixed', () => {
+      setDialogOpen(true);
+
+      setDate('period-start', '2026-05-10');
+      setDate('period-end', '2026-05-01');
+      buttonWithText('View Period').click();
+      fixture.detectChanges();
+
+      expect(host().querySelector('.validation-error')?.textContent).toBe(
+        'Start date must be before end date.'
+      );
+
+      setDate('period-end', '2026-05-20');
+
+      expect(host().querySelector('.validation-error')).toBeNull();
+    });
+
+    it('closes from the close button, cancel button and escape key', () => {
+      setDialogOpen(true);
+      const closed = vi.fn();
+      component.dialogClose.subscribe(closed);
+
+      host()
+        .querySelector<HTMLButtonElement>('button[aria-label="Close dialog"]')
+        ?.click();
+      buttonWithText('Cancel').click();
+      host().querySelector('dialog')?.dispatchEvent(new Event('cancel'));
+
+      expect(closed).toHaveBeenCalledTimes(3);
+    });
+  });
 });

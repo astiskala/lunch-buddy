@@ -2,7 +2,7 @@
 
 ## Stack
 
-- Framework: Angular 21 (standalone components, signals, zoneless change detection).
+- Framework: Angular 22 (standalone components, signals, zoneless change detection).
 - Unit tests: Angular `@angular/build:unit-test` builder with Vitest.
 - Integration tests: Angular `@angular/build:unit-test` builder with Vitest (`*.integration.spec.ts`).
 - E2E tests: Playwright.
@@ -39,7 +39,7 @@
 
 ## Workflow Notes
 
-- Husky pre-commit runs `lint-staged`, `npx tsc --noEmit`, and `npm test`.
+- Husky pre-commit runs `lint-staged`, `npm run typecheck`, and `npm test`.
 - Commit messages must follow Conventional Commits (enforced by commitlint).
 - If scripts/workflow change, update `README.md` and `CONTRIBUTING.md`.
 - If test setup changes, keep both `npm start` and `npm test` working.

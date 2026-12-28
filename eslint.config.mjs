@@ -13,20 +13,12 @@ import unicornPlugin from 'eslint-plugin-unicorn';
 // Every block that initializes `projectService` must declare the same list —
 // typescript-eslint creates a single project-service instance per process and
 // uses whichever block's config is registered first.
-const ALLOW_DEFAULT_PROJECT = [
-  'public/*.js',
-  'tools/*.js',
-  'tools/*.mjs',
-  'karma.conf.js',
-  'e2e/*.ts',
-];
+const ALLOW_DEFAULT_PROJECT = ['public/*.js', 'tools/*.js', 'tools/*.mjs'];
 
 export default tseslint.config(
   {
     // Global ignores
     ignores: [
-      'projects/**/*',
-      'playwright.config.ts',
       'dist/**/*',
       'coverage/**/*',
       'playwright-report/**/*',
@@ -37,11 +29,10 @@ export default tseslint.config(
   // Base config for all files
   js.configs.recommended,
 
-  // TypeScript files (excludes e2e — those are linted by a non-type-checked
-  // block below since they live outside the project graph).
+  // Browser automation uses its own TypeScript project below.
   {
     files: ['**/*.ts'],
-    ignores: ['e2e/**/*.ts'],
+    ignores: ['e2e/**/*.ts', 'playwright.config.ts'],
     extends: [
       ...tseslint.configs.strictTypeChecked,
       ...tseslint.configs.stylisticTypeChecked,
@@ -120,7 +111,6 @@ export default tseslint.config(
         },
       ],
       '@typescript-eslint/no-explicit-any': 'error',
-      '@typescript-eslint/unified-signatures': 'off', // Disabled due to bug with TypeScript 5.9+
       '@angular-eslint/prefer-standalone': 'error',
       '@angular-eslint/use-lifecycle-interface': 'error',
       // Enhanced Unicorn rules for stricter code quality
@@ -351,9 +341,9 @@ export default tseslint.config(
     },
   },
 
-  // Playwright e2e tests — TS but outside the typed project graph.
+  // Playwright runs with Node configuration and browser test globals.
   {
-    files: ['e2e/**/*.ts'],
+    files: ['e2e/**/*.ts', 'playwright.config.ts'],
     extends: [
       js.configs.recommended,
       sonarjsPlugin.configs.recommended,
@@ -367,10 +357,11 @@ export default tseslint.config(
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {
-        projectService: { allowDefaultProject: ALLOW_DEFAULT_PROJECT },
+        project: './tsconfig.e2e.json',
         tsconfigRootDir: import.meta.dirname,
       },
       globals: {
+        process: 'readonly',
         URL: 'readonly',
         URLSearchParams: 'readonly',
         document: 'readonly',
@@ -389,7 +380,8 @@ export default tseslint.config(
       'prettier/prettier': 'error',
       '@typescript-eslint/prefer-optional-chain': 'error',
       '@typescript-eslint/prefer-string-starts-ends-with': 'error',
-      'unicorn/no-global-object-property-assignment': 'off',
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/await-thenable': 'error',
     },
   },
 
@@ -398,7 +390,6 @@ export default tseslint.config(
   {
     files: ['**/*.spec.ts', '**/*.integration.spec.ts', 'src/test/**/*.ts'],
     rules: {
-      '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
       'unicorn/no-global-object-property-assignment': 'off',
       'unicorn/no-null': 'off',
       'unicorn/no-error-property-assignment': 'off',
@@ -514,20 +505,6 @@ export default tseslint.config(
     },
     rules: {
       'unicorn/no-global-object-property-assignment': 'off',
-    },
-  },
-
-  // Karma configuration (Node.js)
-  {
-    files: ['karma.conf.js'],
-    languageOptions: {
-      globals: {
-        require: 'readonly',
-        module: 'readonly',
-        exports: 'writable',
-        __dirname: 'readonly',
-        process: 'readonly',
-      },
     },
   },
 

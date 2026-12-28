@@ -40,7 +40,7 @@ export function generateSupportCode(): string {
 
   let code = '';
   for (const value of randomBytes) {
-    code += SUPPORT_CODE_ALPHABET[value % SUPPORT_CODE_ALPHABET.length];
+    code += SUPPORT_CODE_ALPHABET.charAt(value % SUPPORT_CODE_ALPHABET.length);
   }
   return code;
 }

@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
+    "exactOptionalPropertyTypes": true,
     "outDir": "../dist/api",
     "rootDir": ".",
     "module": "NodeNext",

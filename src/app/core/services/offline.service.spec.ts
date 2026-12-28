@@ -102,4 +102,61 @@ describe('OfflineService', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(service.getOnlineStatus()()).toBe(false);
   });
+
+  it('marks the app offline when the heartbeat fails', async () => {
+    fetchSpy.mockResolvedValue({ ok: false });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(service.getOfflineStatus()()).toBe(true);
+
+    fetchSpy.mockRejectedValue(new Error('network down'));
+    fetchSpy.mockClear();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/^\/favicon\.ico\?t=\d+$/),
+      { method: 'HEAD', cache: 'no-store' }
+    );
+    expect(service.getOfflineStatus()()).toBe(true);
+
+    fetchSpy.mockResolvedValue({ ok: true });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(service.getOnlineStatus()()).toBe(true);
+  });
+
+  it('stays offline when an online event arrives without connectivity', async () => {
+    globalThis.window.dispatchEvent(new Event('offline'));
+    setNavigatorOnline(false);
+    fetchSpy.mockClear();
+
+    globalThis.window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(service.getOfflineStatus()()).toBe(true);
+  });
+
+  it('does not start a heartbeat when it starts offline', async () => {
+    TestBed.resetTestingModule();
+    setNavigatorOnline(false);
+    fetchSpy.mockClear();
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection(), OfflineService],
+    });
+    const offline = TestBed.inject(OfflineService);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(offline.getOfflineStatus()()).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('stops checking and listening once destroyed', async () => {
+    service.ngOnDestroy();
+    fetchSpy.mockClear();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    globalThis.window.dispatchEvent(new Event('offline'));
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(service.getOnlineStatus()()).toBe(true);
+  });
 });

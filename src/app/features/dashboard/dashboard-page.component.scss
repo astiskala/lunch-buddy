@@ -111,7 +111,6 @@
     flex: 1 1 0;
     min-width: 0;
 
-    /* stylelint-disable-next-line selector-pseudo-element-no-unknown */
     &::ng-deep .mat-button-toggle-button {
       min-height: 44px;
       border-radius: 999px;
@@ -128,7 +127,6 @@
     }
 
     @media (hover: hover) and (pointer: fine) {
-      /* stylelint-disable-next-line selector-pseudo-element-no-unknown */
       &:not(.mat-button-toggle-disabled)::ng-deep
         .mat-button-toggle-button:hover {
         background: rgb(var(--color-primary-rgb) / 12%);
@@ -136,26 +134,22 @@
       }
     }
 
-    /* stylelint-disable-next-line selector-pseudo-element-no-unknown */
     &.mat-button-toggle-checked::ng-deep .mat-button-toggle-button {
       background: var(--color-primary);
       color: #fff;
       box-shadow: 0 4px 12px rgb(var(--color-primary-rgb) / 25%);
     }
 
-    /* stylelint-disable-next-line selector-pseudo-element-no-unknown */
     &::ng-deep .mat-button-toggle-button:focus-visible {
       outline: 2px solid rgb(var(--color-primary-rgb) / 45%);
       outline-offset: 2px;
     }
 
-    /* stylelint-disable-next-line selector-pseudo-element-no-unknown */
     &::ng-deep .mdc-button__ripple,
     &::ng-deep .mat-mdc-button-touch-target {
       border-radius: 999px;
     }
 
-    /* stylelint-disable-next-line selector-pseudo-element-no-unknown */
     &.mat-button-toggle-disabled::ng-deep .mat-button-toggle-button {
       color: var(--color-text-muted);
       opacity: 0.6;
@@ -402,7 +396,6 @@
 
     .segmented-option {
       @media (hover: hover) and (pointer: fine) {
-        /* stylelint-disable-next-line selector-pseudo-element-no-unknown */
         &:not(.mat-button-toggle-disabled)::ng-deep
           .mat-button-toggle-button:hover {
           background: rgb(var(--color-primary-rgb) / 26%);
@@ -410,13 +403,11 @@
         }
       }
 
-      /* stylelint-disable-next-line selector-pseudo-element-no-unknown */
       &.mat-button-toggle-checked::ng-deep .mat-button-toggle-button {
         background: rgb(var(--color-primary-rgb) / 85%);
         color: #0b1d1c;
       }
 
-      /* stylelint-disable-next-line selector-pseudo-element-no-unknown */
       &::ng-deep .mat-button-toggle-button:focus-visible {
         outline-color: rgb(var(--color-primary-rgb) / 70%);
       }
