@@ -16,3 +16,7 @@ allowBuilds:
   esbuild: true
   lmdb: true
   msgpackr-extract: true
+
+minimumReleaseAgeExclude:
+  - stylelint-scss@7.6.1
+  - tar@8.2.3
