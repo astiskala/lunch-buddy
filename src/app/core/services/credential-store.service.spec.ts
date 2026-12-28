@@ -46,7 +46,15 @@ class FakeDatabase {
     const tx = Object.assign(new FakeTarget(), {
       error: null as Error | null,
       objectStore: () => ({
-        get: (key: string) => ({ result: store.get(key) }),
+        get: (key: string) => {
+          const request = Object.assign(new FakeTarget(), {
+            result: store.get(key),
+          });
+          queueMicrotask(() => {
+            request.emit('success');
+          });
+          return request;
+        },
         put: (value: unknown, key: string) => {
           store.set(key, value);
           return { result: key };
@@ -180,6 +188,26 @@ describe('CredentialStore', () => {
       oauth: undefined,
       apiKey: undefined,
     });
+  });
+
+  it('only clears an OAuth grant that still matches the removal condition', async () => {
+    const store = createStore();
+    await store.writeOAuth(record);
+    const matchesGrant = (grant: StoredOAuthRecord) =>
+      grant.accessToken === record.accessToken;
+
+    const replacement = { ...record, accessToken: 'access-2' };
+    await store.writeOAuth(replacement);
+    await store.clearOAuthIf(matchesGrant);
+    expect(await store.read()).toMatchObject({ oauth: replacement });
+
+    await store.writeOAuth(record);
+    await store.clearOAuthIf(matchesGrant);
+    expect(await store.read()).toMatchObject({ oauth: undefined });
+
+    await store.writeApiKey('api-key-1');
+    await store.clearOAuthIf(matchesGrant);
+    expect(await store.read()).toMatchObject({ apiKey: 'api-key-1' });
   });
 
   it('ignores malformed values', async () => {

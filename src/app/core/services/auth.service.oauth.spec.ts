@@ -10,7 +10,9 @@ import { SiteDataService } from './site-data.service';
 import { CredentialStore, StoredOAuthRecord } from './credential-store.service';
 
 const HOUR_MS = 60 * 60 * 1000;
-const TOKEN_ENDPOINT = 'https://api-alpha.lunchmoney.dev/oauth/token';
+const ISSUER = 'https://api.lunchmoney.app';
+const API_BASE = 'https://api.lunchmoney.dev/v2';
+const TOKEN_ENDPOINT = `${ISSUER}/oauth/token`;
 
 const oauthRecord = (
   overrides: Partial<StoredOAuthRecord> = {}
@@ -58,6 +60,7 @@ describe('AuthService with OAuth', () => {
 
   let oauthService: {
     apiBase: ReturnType<typeof vi.fn>;
+    issuer: ReturnType<typeof vi.fn>;
     refresh: Mock<(refreshToken: string) => Promise<OAuthTokens>>;
     revoke: ReturnType<typeof vi.fn>;
     tokenEndpoint: ReturnType<typeof vi.fn>;
@@ -101,7 +104,8 @@ describe('AuthService with OAuth', () => {
   beforeEach(() => {
     localStorage.clear();
     oauthService = {
-      apiBase: vi.fn().mockReturnValue('https://api-alpha.lunchmoney.dev/v2'),
+      apiBase: vi.fn().mockReturnValue(API_BASE),
+      issuer: vi.fn().mockReturnValue(ISSUER),
       refresh: vi.fn(),
       revoke: vi.fn().mockResolvedValue(undefined),
       tokenEndpoint: vi.fn().mockResolvedValue(TOKEN_ENDPOINT),
@@ -138,6 +142,7 @@ describe('AuthService with OAuth', () => {
       refreshToken: 'refresh-1',
       userId: 18_328,
       accountId: 18_221,
+      issuer: ISSUER,
       tokenEndpoint: TOKEN_ENDPOINT,
       clientId: 'client-1',
     });
@@ -151,6 +156,24 @@ describe('AuthService with OAuth', () => {
     expect(await service.getAccessToken()).toBe('access-1');
     expect(oauthService.refresh).not.toHaveBeenCalled();
   });
+
+  it.each(['https://api-alpha.lunchmoney.dev/oauth/token', undefined])(
+    'requires a new sign-in for a legacy grant with token endpoint %s',
+    async tokenEndpoint => {
+      seed({ tokenEndpoint });
+      const service = createService();
+
+      expect(await service.isConnected()).toBe(false);
+      expect(await service.getAccessToken()).toBeNull();
+      expect(store.oauth).toBeUndefined();
+      expect(oauthService.refresh).not.toHaveBeenCalled();
+      expect(oauthService.revoke).not.toHaveBeenCalled();
+
+      await signIn(service);
+      expect(await service.isConnected()).toBe(true);
+      expect(store.oauth?.issuer).toBe(ISSUER);
+    }
+  );
 
   it('waits for stored credentials before answering', async () => {
     seed();
@@ -184,7 +207,7 @@ describe('AuthService with OAuth', () => {
     seed();
     const service = await createLoadedService();
 
-    expect(service.getApiBase()).toBe('https://api-alpha.lunchmoney.dev/v2');
+    expect(service.getApiBase()).toBe(API_BASE);
     expect(service.getConnectionIdSignal()()).toBe('oauth:1:2');
   });
 

@@ -8,7 +8,8 @@ import {
 import { vi } from 'vitest';
 import { OAuthError, OAuthService, createCodeChallenge } from './oauth.service';
 
-const ISSUER = 'https://api-alpha.lunchmoney.dev';
+const ISSUER = 'https://api.lunchmoney.app';
+const API_BASE = 'https://api.lunchmoney.dev/v2';
 const CLIENT_ID = 'oauth_test-client';
 const METADATA = {
   issuer: ISSUER,
@@ -22,6 +23,8 @@ const flushMicrotasks = () => new Promise(resolve => setTimeout(resolve, 0));
 describe('OAuthService', () => {
   type OAuthGlobals = typeof globalThis & {
     NG_APP_LUNCHMONEY_OAUTH_CLIENT_ID?: string;
+    NG_APP_LUNCHMONEY_OAUTH_ISSUER?: string;
+    NG_APP_LUNCHMONEY_OAUTH_API_BASE?: string;
   };
 
   let service: OAuthService;
@@ -64,12 +67,36 @@ describe('OAuthService', () => {
     httpMock.verify();
     sessionStorage.clear();
     delete (globalThis as OAuthGlobals).NG_APP_LUNCHMONEY_OAUTH_CLIENT_ID;
+    delete (globalThis as OAuthGlobals).NG_APP_LUNCHMONEY_OAUTH_ISSUER;
+    delete (globalThis as OAuthGlobals).NG_APP_LUNCHMONEY_OAUTH_API_BASE;
   });
 
-  it('defaults to the registered public client on the alpha API', () => {
+  it('defaults to the registered client and separate production endpoints', () => {
     delete (globalThis as OAuthGlobals).NG_APP_LUNCHMONEY_OAUTH_CLIENT_ID;
     configure();
-    expect(service.apiBase()).toBe(`${ISSUER}/v2`);
+    expect(service.clientId()).toBe(
+      'oauth_68b7a290-678e-474b-8877-dfa0b476894a'
+    );
+    expect(service.issuer()).toBe(ISSUER);
+    expect(service.apiBase()).toBe(API_BASE);
+  });
+
+  it('overrides the issuer independently of the API base', () => {
+    const previewIssuer = 'https://api-alpha.lunchmoney.dev';
+    (globalThis as OAuthGlobals).NG_APP_LUNCHMONEY_OAUTH_ISSUER =
+      `${previewIssuer}/`;
+    configure();
+    expect(service.issuer()).toBe(previewIssuer);
+    expect(service.apiBase()).toBe(API_BASE);
+  });
+
+  it('overrides the API base independently of the issuer', () => {
+    const previewApiBase = 'https://api-alpha.lunchmoney.dev/v2';
+    (globalThis as OAuthGlobals).NG_APP_LUNCHMONEY_OAUTH_API_BASE =
+      `${previewApiBase}/`;
+    configure();
+    expect(service.issuer()).toBe(ISSUER);
+    expect(service.apiBase()).toBe(previewApiBase);
   });
 
   it('builds an S256 PKCE authorization URL without a scope', async () => {

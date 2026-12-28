@@ -98,6 +98,10 @@ export class OAuthService {
     return this.config.apiBase;
   }
 
+  issuer(): string {
+    return this.config.issuer;
+  }
+
   clientId(): string {
     return this.config.clientId;
   }

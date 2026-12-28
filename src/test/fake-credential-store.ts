@@ -37,6 +37,16 @@ export class FakeCredentialStore {
     })
   );
 
+  clearOAuthIf = vi.fn(
+    async (shouldClear: (record: StoredOAuthRecord) => boolean) => {
+      if (this.oauth && shouldClear(this.oauth)) {
+        await this.write(() => {
+          this.oauth = undefined;
+        });
+      }
+    }
+  );
+
   clear = vi.fn(() =>
     this.write(() => {
       this.oauth = undefined;

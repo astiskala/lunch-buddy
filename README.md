@@ -14,7 +14,7 @@ Lunch Buddy is an Angular PWA for tracking Lunch Money budget progress across th
 
 ## Tech Stack
 
-- Angular 21 (standalone components + signals + zoneless change detection)
+- Angular 22 (standalone components + signals + zoneless change detection)
 - Vitest (via Angular unit-test builder)
 - Playwright (E2E)
 - Custom service worker for caching and background workflows
@@ -23,7 +23,7 @@ Lunch Buddy is an Angular PWA for tracking Lunch Money budget progress across th
 
 ### Prerequisites
 
-- Node.js `^24.15.0` (npm enforces this range during installation)
+- Node.js `^26.13.0` (npm enforces this range during installation)
 - npm `10+`
 
 ### Install and Run
@@ -42,10 +42,12 @@ These are optional and can be provided with `NG_APP_*` keys:
 - `NG_APP_LUNCHMONEY_API_BASE` - Base URL for Lunch Money API (or `/v2` for mock API)
 - `NG_APP_LUNCHMONEY_API_KEY` - Default API key for local/dev usage
 - `NG_APP_LUNCHMONEY_OAUTH_CLIENT_ID` - OAuth client ID (defaults to the Lunch Buddy public client)
-- `NG_APP_LUNCHMONEY_OAUTH_ISSUER` - OAuth issuer (defaults to `https://api-alpha.lunchmoney.dev`)
-- `NG_APP_LUNCHMONEY_OAUTH_API_BASE` - API base for OAuth tokens (defaults to `<issuer>/v2`)
+- `NG_APP_LUNCHMONEY_OAUTH_ISSUER` - Issuer for OAuth discovery, authorization, tokens, and revocation (defaults to `https://api.lunchmoney.app`)
+- `NG_APP_LUNCHMONEY_OAUTH_API_BASE` - v2 API base for requests with an OAuth access token (defaults to `https://api.lunchmoney.dev/v2`)
 
-Values are baked into `src/environments/runtime-env.generated.ts` via `npm run generate:env`.
+The issuer and OAuth API base can be overridden independently. Remove any
+preview overrides when switching a deployment to production. Values are baked
+into `src/environments/runtime-env.generated.ts` via `npm run generate:env`.
 
 ## Mock API Development
 
@@ -105,6 +107,10 @@ access and refresh tokens are stored in IndexedDB, where the service worker
 can also refresh them for daily budget notifications. Refresh tokens rotate on
 every use, so tabs and the service worker refresh only while holding a Web
 Lock. Disconnecting revokes the grant.
+
+Users who connected through the OAuth preview need to sign in again when they
+first open the production build. The existing OAuth client registration works
+with production.
 
 Earlier versions signed in with an API key kept in `localStorage`. On first
 load, the app moves that key to IndexedDB and then deletes the old copy, so

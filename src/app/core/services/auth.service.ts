@@ -299,7 +299,20 @@ export class AuthService {
     if (!stored.available || !this.storeIsCurrent) {
       return undefined;
     }
-    return stored.oauth ? fromRecord(stored.oauth) : null;
+    return stored.oauth && this.matchesIssuer(stored.oauth)
+      ? fromRecord(stored.oauth)
+      : null;
+  }
+
+  private matchesIssuer(record: StoredOAuthRecord): boolean {
+    const issuer = this.oauthService.issuer();
+    if (record.issuer !== undefined) {
+      return record.issuer === issuer;
+    }
+
+    // Older records only saved the token endpoint.
+    const endpoint = record.tokenEndpoint && URL.parse(record.tokenEndpoint);
+    return !!endpoint && endpoint.origin === URL.parse(issuer)?.origin;
   }
 
   /**
@@ -311,6 +324,7 @@ export class AuthService {
       const tokenEndpoint = await this.oauthService.tokenEndpoint();
       return this.store.writeOAuth({
         ...connection,
+        issuer: this.oauthService.issuer(),
         tokenEndpoint,
         clientId: this.oauthService.clientId(),
       });
@@ -419,7 +433,14 @@ export class AuthService {
     try {
       const stored = await this.store.read();
       if (stored.oauth) {
-        this.applyOAuthConnection(fromRecord(stored.oauth));
+        if (this.matchesIssuer(stored.oauth)) {
+          this.applyOAuthConnection(fromRecord(stored.oauth));
+        } else {
+          // Recheck the grant in the write transaction in case another tab signed in.
+          await this.withRefreshLock(() =>
+            this.store.clearOAuthIf(record => !this.matchesIssuer(record))
+          );
+        }
         this.removeLegacyCredentials();
         return;
       }

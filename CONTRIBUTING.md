@@ -4,7 +4,7 @@ Thanks for helping improve Lunch Buddy. Keep changes focused, tested, and easy t
 
 ## Prerequisites
 
-- Node.js `^24.15.0`
+- Node.js `^26.13.0`
 - npm `10+`
 
 ## Quick Start

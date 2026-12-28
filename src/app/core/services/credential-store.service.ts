@@ -24,6 +24,7 @@ export interface StoredOAuthRecord {
   accountId: number | null;
   // When these tokens were issued.
   updatedAt: number;
+  issuer?: string;
   // What the service worker needs to refresh without the page.
   tokenEndpoint?: string;
   clientId: string;
@@ -76,6 +77,21 @@ export class CredentialStore {
       store.delete(OAUTH_KEY),
     ]);
     return results !== undefined;
+  }
+
+  async clearOAuthIf(
+    shouldClear: (record: StoredOAuthRecord) => boolean
+  ): Promise<void> {
+    await this.run('readwrite', store => {
+      const request = store.get(OAUTH_KEY);
+      request.addEventListener('success', () => {
+        const record: unknown = request.result;
+        if (isOAuthRecord(record) && shouldClear(record)) {
+          store.delete(OAUTH_KEY);
+        }
+      });
+      return [request];
+    });
   }
 
   async clear(): Promise<boolean> {

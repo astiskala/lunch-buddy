@@ -252,6 +252,7 @@ test.describe('Dashboard', () => {
               {
                 userId: 1,
                 accountId: 2,
+                issuer: 'https://api.lunchmoney.app',
                 accessToken: 'test-oauth',
                 expiresAt: Date.now() + 3600000,
                 updatedAt: Date.now(),

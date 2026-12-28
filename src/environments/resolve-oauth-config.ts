@@ -1,8 +1,9 @@
 import { runtimeEnv as runtimeEnvironment } from './runtime-env.generated';
+import { DEFAULT_API_BASE } from './resolve-api-base';
 
 // The client ID identifies the app and is not a secret.
 const DEFAULT_CLIENT_ID = 'oauth_68b7a290-678e-474b-8877-dfa0b476894a';
-const DEFAULT_ISSUER = 'https://api-alpha.lunchmoney.dev';
+const DEFAULT_ISSUER = 'https://api.lunchmoney.app';
 
 type MaybeEnvironment = Record<string, string | undefined>;
 
@@ -72,7 +73,7 @@ export const resolveLunchMoneyOAuthConfig = (): LunchMoneyOAuthConfig => {
       readValue('NG_APP_LUNCHMONEY_OAUTH_CLIENT_ID') ?? DEFAULT_CLIENT_ID,
     issuer,
     apiBase: trimTrailingSlashes(
-      readValue('NG_APP_LUNCHMONEY_OAUTH_API_BASE') ?? `${issuer}/v2`
+      readValue('NG_APP_LUNCHMONEY_OAUTH_API_BASE') ?? DEFAULT_API_BASE
     ),
   };
 };

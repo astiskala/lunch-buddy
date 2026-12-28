@@ -1,6 +1,6 @@
 import { runtimeEnv as runtimeEnvironment } from './runtime-env.generated';
 
-const DEFAULT_API_BASE = 'https://api.lunchmoney.dev/v2';
+export const DEFAULT_API_BASE = 'https://api.lunchmoney.dev/v2';
 
 type MaybeEnvironment = Record<string, string | undefined>;
 
