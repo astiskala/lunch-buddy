@@ -364,20 +364,17 @@ describe('OAuthService', () => {
 
     it('rejects a callback after the sign-in has expired', async () => {
       const url = await startAuthorization();
-      const pending = JSON.parse(
-        sessionStorage.getItem('lunchbuddy_oauth_pending') ?? '{}'
-      ) as { createdAt: number };
-      pending.createdAt -= 11 * 60 * 1000;
-      sessionStorage.setItem(
-        'lunchbuddy_oauth_pending',
-        JSON.stringify(pending)
-      );
-
       const parameters = callbackParameters({ code: 'c', state: stateOf(url) });
 
-      await expect(
-        service.completeAuthorization(parameters)
-      ).rejects.toMatchObject({ code: 'invalid_state' });
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(Date.now() + 11 * 60 * 1000);
+        await expect(
+          service.completeAuthorization(parameters)
+        ).rejects.toMatchObject({ code: 'invalid_state' });
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('rejects a callback with corrupt sign-in state', async () => {

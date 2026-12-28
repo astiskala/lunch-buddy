@@ -17,6 +17,7 @@ describe('AuthService with an API key', () => {
     NG_APP_LUNCHMONEY_API_BASE?: string;
   };
 
+  let legacyKey: string | null;
   let store: FakeCredentialStore;
   let siteDataService: { clearSiteData: ReturnType<typeof vi.fn> };
 
@@ -43,18 +44,26 @@ describe('AuthService with an API key', () => {
   };
 
   beforeEach(() => {
-    localStorage.clear();
+    legacyKey = null;
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(key =>
+      key === LEGACY_KEY ? legacyKey : null
+    );
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(key => {
+      if (key === LEGACY_KEY) {
+        legacyKey = null;
+      }
+    });
     store = new FakeCredentialStore();
     siteDataService = {
       clearSiteData: vi.fn().mockImplementation(() => {
-        localStorage.clear();
+        legacyKey = null;
         return Promise.resolve();
       }),
     };
   });
 
   afterEach(() => {
-    localStorage.clear();
+    vi.restoreAllMocks();
     const runtime = globalThis as RuntimeGlobals;
     delete runtime.NG_APP_LUNCHMONEY_API_KEY;
     delete runtime.NG_APP_LUNCHMONEY_API_BASE;
@@ -80,49 +89,49 @@ describe('AuthService with an API key', () => {
 
   describe('moving an API key saved by an earlier version', () => {
     it('moves it from localStorage to IndexedDB', async () => {
-      localStorage.setItem(LEGACY_KEY, TEST_API_KEY);
+      legacyKey = TEST_API_KEY;
 
       const service = await createService();
 
       expect(service.getApiKey()).toBe(TEST_API_KEY);
       expect(await service.isConnected()).toBe(true);
       expect(store.apiKey).toBe(TEST_API_KEY);
-      expect(localStorage.getItem(LEGACY_KEY)).toBeNull();
+      expect(legacyKey).toBeNull();
     });
 
     it('keeps the key in localStorage when IndexedDB is unusable', async () => {
-      localStorage.setItem(LEGACY_KEY, TEST_API_KEY);
+      legacyKey = TEST_API_KEY;
       store.available = false;
 
       const service = await createService();
 
       expect(service.getApiKey()).toBe(TEST_API_KEY);
-      expect(localStorage.getItem(LEGACY_KEY)).toBe(TEST_API_KEY);
+      expect(legacyKey).toBe(TEST_API_KEY);
     });
 
     it('retries on the next load after a failed write', async () => {
-      localStorage.setItem(LEGACY_KEY, TEST_API_KEY);
+      legacyKey = TEST_API_KEY;
       store.failWrites = true;
       await createService();
-      expect(localStorage.getItem(LEGACY_KEY)).toBe(TEST_API_KEY);
+      expect(legacyKey).toBe(TEST_API_KEY);
 
       store.failWrites = false;
       const service = await createService();
 
       expect(service.getApiKey()).toBe(TEST_API_KEY);
       expect(store.apiKey).toBe(TEST_API_KEY);
-      expect(localStorage.getItem(LEGACY_KEY)).toBeNull();
+      expect(legacyKey).toBeNull();
     });
 
     it('prefers what IndexedDB already holds', async () => {
       store.apiKey = TEST_API_KEY;
-      localStorage.setItem(LEGACY_KEY, 'older-api-key-67890');
+      legacyKey = 'older-api-key-67890';
 
       const service = await createService();
 
       expect(service.getApiKey()).toBe(TEST_API_KEY);
       expect(store.writeApiKey).not.toHaveBeenCalled();
-      expect(localStorage.getItem(LEGACY_KEY)).toBeNull();
+      expect(legacyKey).toBeNull();
     });
 
     it('logs when the old key cannot be read', async () => {
@@ -147,7 +156,7 @@ describe('AuthService with an API key', () => {
     });
 
     it('logs when the old key cannot be removed', async () => {
-      localStorage.setItem(LEGACY_KEY, TEST_API_KEY);
+      legacyKey = TEST_API_KEY;
       const errorSpy = vi
         .spyOn(LoggerService.prototype, 'error')
         .mockImplementation(() => {});
@@ -172,14 +181,14 @@ describe('AuthService with an API key', () => {
   describe('mock API keys', () => {
     it('drops a stored mock key when the API base is real', async () => {
       store.apiKey = 'mock-api-key-12345';
-      localStorage.setItem(LEGACY_KEY, 'mock-api-key-12345');
+      legacyKey = 'mock-api-key-12345';
       setRuntime({ apiBase: 'https://api.lunchmoney.dev/v2' });
 
       const service = await createService();
 
       expect(service.getApiKey()).toBeNull();
       expect(store.apiKey).toBeUndefined();
-      expect(localStorage.getItem(LEGACY_KEY)).toBeNull();
+      expect(legacyKey).toBeNull();
     });
 
     it('ignores a mock runtime key when the API base is real', async () => {
@@ -266,11 +275,11 @@ describe('AuthService with an API key', () => {
   });
 
   it('skips localStorage outside the browser', async () => {
-    localStorage.setItem(LEGACY_KEY, TEST_API_KEY);
+    legacyKey = TEST_API_KEY;
 
     const service = await createService('server');
 
     expect(service.getApiKey()).toBeNull();
-    expect(localStorage.getItem(LEGACY_KEY)).toBe(TEST_API_KEY);
+    expect(legacyKey).toBe(TEST_API_KEY);
   });
 });
